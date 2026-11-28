@@ -71,7 +71,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .line-h{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px 18px;align-items:baseline;margin-bottom:14px}
 .line-h b{font-size:16px}
 .line-h span{font-size:13px;color:var(--mute)}
-.rl{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:4px;position:relative}
+.rl{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:4px;position:relative}
 .rl a{display:grid;grid-template-rows:auto auto 92px 92px;gap:6px;text-decoration:none;color:var(--ink);text-align:center;font-size:13px;padding:4px 2px;border-radius:5px}
 .rl a:hover{background:var(--bg)}
 .rl .dot{width:18px;height:18px;border-radius:50%;margin:0 auto;border:4px solid var(--ink);background:var(--bg);position:relative;z-index:1}
@@ -123,6 +123,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
     <li><a href="#v0-9-2"><b>0.9.2</b><span>Frame loop</span></a></li>
     <li class="grp">Tools</li>
     <li><a href="#v0-9-3"><b>0.9.3</b><span>Debugger</span></a></li>
+    <li><a href="#v0-9-4"><b>0.9.4</b><span>Memory and video</span></a></li>
     <li class="grp">Reference</li>
     <li><a class="t" href="#method"><b>—</b><span>Verification method</span></a></li>
     <li><a class="t" href="#next"><b>—</b><span>Open problems</span></a></li>
@@ -134,7 +135,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 <article id="overview">
   <p class="ver">Overview</p>
   <h1>From a crashing Tetris to every DMG acceptance test</h1>
-  <p class="lede">SnekBoy 0.1 ran its CPU tests but crashed Tetris, had no cartridge mappers and ran at about a tenth of full speed. Eleven releases later, it passes all 93 DMG-relevant mooneye tests and dmg-acid2, plays every game tested, runs 5 of 11 at full speed in pure Python, and has a debugger that shows the game's code as it runs.</p>
+  <p class="lede">SnekBoy 0.1 ran its CPU tests but crashed Tetris, had no cartridge mappers and ran at about a tenth of full speed. Twelve releases later, it passes all 93 DMG-relevant mooneye tests and dmg-acid2, plays every game tested, runs 5 of 11 at full speed in pure Python, and has a debugger that shows the game's code as it runs.</p>
   <p>This logbook records each release: the state of the emulator at the time, what was wrong, how each problem was diagnosed, why the fix matches the hardware, and how the result was verified. It is written for readers who want to learn how the Game Boy works, and how an emulator is checked, from the problems this one actually had.</p>
 
   <div class="line" aria-label="Release line">
@@ -219,7 +220,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
     <li><b>Speed to test with:</b> a first performance pass (0.4), because a test run at a tenth of full speed takes minutes.</li>
     <li><b>Accuracy area by area:</b> interrupts and timer (0.5), PPU (0.6), then the timing core (0.7).</li>
     <li><b>Speed with identical behaviour:</b> 0.8 to 0.9.2.</li>
-    <li><b>Tools to see inside:</b> the debugger (0.9.3).</li>
+    <li><b>Tools to see inside:</b> the debugger (0.9.3), with memory and video views (0.9.4).</li>
   </ol>
   <div class="take"><h3>Takeaway</h3><p>Passing CPU tests says little about a whole system. Most of the defects were in memory, I/O and the PPU, which the CPU tests do not exercise.</p></div>
 </article>
@@ -657,6 +658,55 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
   <div class="take"><h3>Takeaway</h3><p>A tool for observing a system should use the system's own consistency points. Stopping at the top of the frame loop, where the CPU state is complete and the existing clean-up restores the rest, made exact breakpoints a few lines of code.</p></div>
 </article>
 
+<!-- ============================================================ 0.9.4 -->
+<article id="v0-9-4">
+  <p class="ver">0.9.4 · PR #15 · Memory and video</p>
+  <h1>Seeing the data, not only the code</h1>
+  <p class="lede">The 0.9.3 debugger shows what the CPU executes. A game is mostly data, though: variables in RAM, tiles and maps in video memory, sprite entries in OAM. 0.9.4 adds a Memory tab with write breakpoints and a Video tab that draws what video memory holds.</p>
+  <div class="figs">
+    <div class="fig-n"><b>3</b><span>tabs: CPU, Memory, Video</span></div>
+    <div class="fig-n"><b>Exact</b><span>stop after a watched write</span></div>
+    <div class="fig-n"><b>108</b><span>unit tests (was 97)</span></div>
+  </div>
+  <h2>What it shows: a split screen in Super Mario Land</h2>
+  <p>In Super Mario Land the status bar at the top stays still while the level scrolls under it. The Game Boy has one horizontal scroll register, SCX, so the game must change it during the frame. A write breakpoint on SCX (FF43) shows exactly how. It stops twice per frame:</p>
+  <div class="scroll"><table><thead><tr><th>Line (LY)</th><th>Written by</th><th>What the code does</th></tr></thead><tbody>
+    <tr><td>147 (VBlank)</td><td><code>0089 LDH (SCX),A</code></td><td>Sets SCX and SCY to 0, so the status bar is drawn unscrolled</td></tr>
+    <tr><td>15</td><td><code>00A5 LDH (SCX),A</code></td><td>In the STAT interrupt (LYC = 15): waits for HBlank, then loads the level's scroll from HRAM $FFA4</td></tr>
+  </tbody></table></div>
+  <p>The Video tab shows the other half: the status bar text sits in the top rows of the background map, and the red rectangle marks the 160×144 part of the map that SCX and SCY select.</p>
+  <h2>The two new tabs</h2>
+  <div class="scroll"><table><thead><tr><th>Tab</th><th>Shows</th></tr></thead><tbody>
+    <tr><td>Memory (F2)</td><td>Hex and text view of any address, changed bytes highlighted; region buttons and Go to; the cartridge's current ROM and RAM bank; click a byte for a write breakpoint</td></tr>
+    <tr><td>Video (F3)</td><td>The 384 tiles; the background map with the visible screen outlined; the palettes; the 40 sprites, marking those off screen or dropped by the 10-per-line limit</td></tr>
+  </tbody></table></div>
+  <h2>Design</h2>
+  <div class="fix"><h3>Write breakpoints without touching the CPU</h3><dl>
+    <dt>Problem</dt><dd>Writes happen inside instructions, in the middle of the inlined frame loop. Stopping there would leave a half-executed instruction and owed timer and PPU cycles.</dd>
+    <dt>Solution</dt><dd>Every CPU write already goes through <code>memory.write_byte</code>. While a write breakpoint is set, that one function is wrapped; a watched write is only noted. The instruction hook from 0.9.3 then raises at the next instruction boundary, so the stop is as exact as a code breakpoint. With no write breakpoint, or with the window closed, the wrapper is removed.</dd>
+  </dl></div>
+  <div class="fix"><h3>Decoding video memory fast enough in Python</h3><dl>
+    <dt>Problem</dt><dd>Drawing the tiles and the 256×256 map means decoding up to 65,536 pixels from bit planes, too slow to repeat every frame in Python.</dd>
+    <dt>Solution</dt><dd>Each tile is decoded once and kept until its 16 bytes change; the map is assembled from those decoded rows. The images are rebuilt three times less often than the rest of the window while the game runs, and on every redraw when paused. The decoder uses the PPU's own row table.</dd>
+  </dl></div>
+  <div class="fix"><h3>A crash only under real play</h3><dl>
+    <dt>Problem</dt><dd>In testing, the emulator sometimes died with a segmentation fault while a game was played with the debugger open; 0.9.3 had the same crash. Python code cannot cause that by itself, so the cause had to be in native code.</dd>
+    <dt>Diagnosis</dt><dd>The debugger asked pygame for an object representing the game window, only to read its position, and then let it go. pygame stores a pointer to that object inside the SDL window and reads it for every later event from that window. After the object was freed, events carried garbage (the game window was reported as a number), and sometimes the read crashed. A test script that creates and drops the object crashed at once; keeping it ran clean.</dd>
+    <dt>Solution</dt><dd>The object is created once and kept for the life of the process. A stress test with real keyboard input, playing while opening, closing and switching tabs, crashed the old code in one of two runs (exit code 139) and passed three of three with the fix.</dd>
+  </dl></div>
+  <div class="note"><h4>Game Boy note: tiles, maps and sprites</h4><p>The Game Boy draws no pixels directly. VRAM holds 384 tiles of 8×8 pixels, 16 bytes each: every row is two bytes, one for each bit of the 2-bit colour number. Two 32×32 maps (9800 and 9C00) list which tile goes where in a 256×256 background; LCDC picks the map, and whether tile numbers count from 8000 (0 to 255) or around 9000 (−128 to 127). The screen shows a 160×144 window into that background at SCX, SCY. Sprites are 40 four-byte entries in OAM (Y, X, tile, flags); the PPU takes at most 10 per line, the first 10 in OAM order. Colour numbers become shades only through a palette: BGP for the background, OBP0 or OBP1 for sprites, where colour 0 is transparent.</p></div>
+  <h2>Verification</h2>
+  <ul>
+    <li>With the window closed: states, screens and instruction traces of 12 games identical to 0.9.3; test results unchanged; speed unchanged.</li>
+    <li>The background map, cut at SCX and SCY, equals the PPU's own background on random video memory, for both maps and both tile addressing modes; each sprite image, with every flip and both sizes, equals the PPU's drawing of it.</li>
+    <li>The memory view equals the CPU's reads for all 65,536 addresses, with a bank switched and cartridge RAM enabled.</li>
+    <li>Write breakpoints stop in the state plain stepping reaches right after the writing instruction; reads never stop; the wrapper is removed when not needed and keeps the tracer's wrapper underneath.</li>
+    <li>A stress test with real keyboard input (playing while opening, closing and switching tabs) runs clean; it crashed the 0.9.3 window code.</li>
+    <li>Seven planted bugs, among them signed tile addressing off by one, swapped flip bits and a stop in the middle of an instruction, each made a test fail.</li>
+  </ul>
+  <div class="take"><h3>Takeaway</h3><p>A write breakpoint answers "who changes this, and when", which reading code rarely answers quickly. On the Game Boy, where effects depend on the line being drawn, the line number at each stop is often the whole explanation.</p></div>
+</article>
+
 <!-- ============================================================ METHOD -->
 <article id="method">
   <p class="ver">Reference</p>
@@ -679,6 +729,8 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
     <li>Don't edit the source while a background check runs: each test process imports the code when it starts.</li>
     <li>For behaviour changes, only the targeted tests may change. For optimisations, nothing may change.</li>
     <li>Report the number measured, including when it is lower than expected. The 0.9.1 estimate was +35-50%; the measurement was +12-22%.</li>
+    <li>After planting a bug, restore the file with a new timestamp. Python reuses a cached <code>.pyc</code> when the source's timestamp and size match, and a planted bug is often the same length as the real line; in 0.9.4 a restored file kept running the bug until the cache was cleared.</li>
+    <li>Measure speed on an idle machine, and compare versions in alternating runs. A benchmark run while other checks use the cores, or while the game moves to heavier scenes, shows differences that aren't there.</li>
   </ul>
 </article>
 
@@ -686,14 +738,14 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 <article id="next">
   <p class="ver">Reference</p>
   <h1>Open problems</h1>
-  <p class="lede">What 0.9.3 does not do, and what would be needed.</p>
+  <p class="lede">What 0.9.4 does not do, and what would be needed.</p>
   <div class="scroll"><table><thead><tr><th>Item</th><th>State</th><th>What it would take</th></tr></thead><tbody>
     <tr><td>Audio (APU)</td><td>Not implemented</td><td>Four channels, the frame sequencer, and mixing to the host at a steady rate. Also costs speed.</td></tr>
     <tr><td>Speed in gameplay</td><td>6 of 11 games at 51-55 fps on Python 3.10</td><td>Measure Python 3.11+ on the current version (on 0.9 it was about 1.9× faster); a tile-row cache in the PPU; idle-loop detection</td></tr>
     <tr><td>OAM corruption bug</td><td>Not emulated</td><td>Corrupt OAM rows on 16-bit increments in mode 2; Blargg <code>oam_bug</code></td></tr>
     <tr><td>MBC1 multicart</td><td>Not implemented</td><td>Detect the multicart wiring and use the 4-bit bank layout</td></tr>
     <tr><td>Mid-line raster effects</td><td>Not shown; lines are drawn whole</td><td>A per-pixel or per-tile fetcher</td></tr>
-    <tr><td>Debugger, parts 2 and 3</td><td>Planned</td><td>Memory and video-memory viewers (tiles, maps, sprites), write breakpoints; a live hardware timeline (PPU modes per line, STAT line, timer, DMA)</td></tr>
+    <tr><td>Debugger, part 3</td><td>Planned</td><td>A live hardware timeline: PPU modes per line, the STAT interrupt line, timer and DMA, with the CPU's accesses placed on it</td></tr>
     <tr><td>Game Boy Color</td><td>Out of scope</td><td>Double speed, VRAM and WRAM banks, colour palettes, HDMA</td></tr>
   </tbody></table></div>
 </article>
@@ -714,8 +766,9 @@ const R=[
  ['v0-9','0.9','HALT skip',26,93,'72',36.1],
  ['v0-9-1','0.9.1','Lazy sync',26,93,'75',43.7],
  ['v0-9-2','0.9.2','Frame loop',26,93,'75',56.8],
- ['v0-9-3','0.9.3','Debugger',26,93,'97',56.8]];
-const THEME={'0.1':'First milestone','0.2':'Memory map','0.3':'Cartridge mappers','0.4':'Speed, part 1','0.5':'Interrupts and timer','0.6':'Graphics (PPU)','0.7':'Timing','0.8':'CPU speed','0.9':'Handlers, HALT skip','0.9.1':'Lazy sync','0.9.2':'Frame loop','0.9.3':'Debugger'};
+ ['v0-9-3','0.9.3','Debugger',26,93,'97',56.8],
+ ['v0-9-4','0.9.4','Memory, video',26,93,'108',56.8]];
+const THEME={'0.1':'First milestone','0.2':'Memory map','0.3':'Cartridge mappers','0.4':'Speed, part 1','0.5':'Interrupts and timer','0.6':'Graphics (PPU)','0.7':'Timing','0.8':'CPU speed','0.9':'Handlers, HALT skip','0.9.1':'Lazy sync','0.9.2':'Frame loop','0.9.3':'Debugger','0.9.4':'Memory and video'};
 const maxM=111,maxF=60;
 document.getElementById('rl').innerHTML=R.map(r=>{
   const m=r[4]/maxM*100, f=r[6]==null?0:Math.min(r[6],maxF)/maxF*100;
