@@ -30,6 +30,9 @@ class Display:
         "grey": [(255, 255, 255), (170, 170, 170), (85, 85, 85), (0, 0, 0)],
     }
     PALETTE_KEY = pygame.K_p            # cycles through PALETTES
+    # Debugger keys: D opens/closes it; F5-F8 run/pause and step
+    COMMAND_KEYS = {pygame.K_d: "debug", pygame.K_F5: "run", pygame.K_F6: "step",
+                    pygame.K_F7: "line", pygame.K_F8: "frame"}
 
     def __init__(self, title=f"SnekBoy v{__version__}", palette="green"):
         """
@@ -51,6 +54,12 @@ class Display:
 
         # Create surface for Game Boy screen (will be scaled up)
         self.gb_screen = pygame.Surface((self.GB_WIDTH, self.GB_HEIGHT))
+
+        # Commands from COMMAND_KEYS, collected by handle_events
+        self.commands = []
+        # Optional callable(event) -> bool: the debugger window sees each event
+        # first and returns True for those it used (clicks, typing)
+        self.event_filter = None
 
         # Frame timing
         self.clock = pygame.time.Clock()
@@ -99,13 +108,19 @@ class Display:
             bool: False if quit event detected, True otherwise
         """
         for event in pygame.event.get():
+            if self.event_filter and self.event_filter(event):
+                continue
             if event.type == pygame.QUIT:
                 return False
+            if event.type == pygame.WINDOWCLOSE:
+                return False                # the game window; QUIT only comes with the last window
             elif event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_ESCAPE:
                     return False
                 if event.key == self.PALETTE_KEY:
                     self.next_palette()
+                if event.key in self.COMMAND_KEYS:
+                    self.commands.append(self.COMMAND_KEYS[event.key])
 
                 # Handle joypad input
                 if joypad:

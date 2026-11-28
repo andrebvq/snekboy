@@ -18,6 +18,7 @@ The project is a learning exercise in hardware emulation: it aims to be correct 
 | Cartridges | ROM only, MBC1, MBC2, MBC3 (with real-time clock), MBC5; battery saves |
 | Other hardware | Timer with all edge cases tested by mooneye; OAM DMA; serial port timing (no link partner); joypad |
 | Not implemented | Audio (APU), the DMG OAM corruption bug, MBC1 multicart, Game Boy Color |
+| Debugger | Optional window (`D` key): live disassembly, registers, stack, decoded I/O registers, pause, single-step and breakpoints |
 | Speed | About half of the commercial games tested reach full speed (60 fps) in gameplay on Python 3.10; the rest run at 51-55 fps |
 
 ## Quick start
@@ -42,6 +43,7 @@ Without `--no-trace`, the emulator also writes a debug trace to `tracing/tracing
 | Start | Z | | Left | J |
 | Select | X | | Right | L |
 | Switch palette (green, classic, grey) | P | | Quit | ESC |
+| Open or close the debugger | D | | | |
 
 ## Project structure
 
@@ -60,6 +62,7 @@ snekboy/
 │   ├── ppu.py                # PPU: modes, STAT line, background, window, sprites
 │   ├── joypad.py             # P1 register and joypad interrupt
 │   ├── display.py            # pygame window, palettes, keyboard
+│   ├── debugger/             # debugger: recorder, breakpoints, disassembler, I/O decoder, window
 │   ├── tracer.py             # trace file writer
 │   ├── gameboy_doctor.py     # Gameboy Doctor log output
 │   ├── version.py            # single source of the version number
@@ -86,7 +89,7 @@ The window loop asks the CPU to run 70,224 T-cycles, one frame, with `cpu.run_un
 | Blargg `oam_bug` | 3 / 9 | The DMG OAM corruption bug is not emulated |
 | mooneye-test-suite (DMG-relevant set) | 93 / 111 | Every failure targets another model (DMG0, MGB, SGB, CGB, AGB) or the MBC1 multicart |
 | dmg-acid2 | exact | 0 wrong pixels against the reference image |
-| Unit tests (pytest) | 75 / 75 | — |
+| Unit tests (pytest) | 97 / 97 | — |
 
 Blargg's sound tests are excluded, since there is no APU. The mooneye ROMs are not included in this repository.
 
@@ -98,13 +101,37 @@ Measured on Python 3.10 in gameplay, with the frame cap removed, on a set of 11 
 
 ```bash
 pip install pytest
-python -m pytest tests            # 75 unit tests, about a minute
+python -m pytest tests            # 97 unit tests, about a minute
 python tests/run_all_test_roms.py # Blargg ROMs from test_roms/, reported through the serial port
 ```
 
 The unit tests cover each component. Several are differential: the optimised paths are run against the generic code on random states, and each such test was checked by planting a bug and confirming that it fails. [tests/README.md](tests/README.md) lists what each file covers.
 
 ## Debugging tools
+
+### Debugger window
+
+Press `D` while a game runs to open a second window showing what the CPU is doing; press `D` again to close it. While it is closed, the emulator runs exactly as without it.
+
+| Panel | Shows |
+|---|---|
+| Code | Disassembly around the current instruction (`>`), with how many times each line ran in the last frame (`x412`). Click a line to set or clear a breakpoint (`*`) |
+| CPU | Registers, flags, IME, the cycle count and LY |
+| Stack | The words on top of the stack, usually return addresses |
+| Breakpoints | Add one by address, or clear all |
+| Recent instructions | The last instructions run, with the T-cycle each started on |
+| I/O registers | LCDC, STAT, LY, scroll, palettes, timer, IE/IF, joypad and serial, decoded into words |
+
+| Key | Action |
+|---|---|
+| F5 | Pause or resume |
+| F6 | Run one instruction |
+| F7 | Run to the next scanline |
+| F8 | Run to the end of the frame |
+
+The keys, including the game buttons, work in either window. ESC or the window's close button closes the debugger. A breakpoint stops the game just before that instruction runs, with the timer and PPU brought up to that exact cycle. Paused mid-frame, the game window shows the frame as far as it has been drawn. With the window open, the emulator runs a little slower.
+
+### Other tools
 
 | Tool | How to use | What it gives |
 |---|---|---|
@@ -116,7 +143,7 @@ The unit tests cover each component. Several are differential: the optimised pat
 
 | Document | Contents |
 |---|---|
-| [Developer's Logbook](docs/developer_logbook.html) | Every release from 0.1 to 0.9.2: the state of the emulator, the problems and their diagnosis, each fix with the hardware behaviour behind it, and how it was verified. Open it in a browser. |
+| [Developer's Logbook](docs/developer_logbook.html) | Every release from 0.1 to 0.9.3: the state of the emulator, the problems and their diagnosis, each fix with the hardware behaviour behind it, and how it was verified. Open it in a browser. |
 | [docs/architecture.md](docs/architecture.md) | How the emulator is built: components, timing model, frame loop, optimisations |
 | [docs/gameboy_reference.md](docs/gameboy_reference.md) | Compact Game Boy hardware reference: memory map, registers, timings |
 | [docs/opcode_reference.md](docs/opcode_reference.md) | Instruction groups with cycles and flag effects |
@@ -126,7 +153,7 @@ The unit tests cover each component. Several are differential: the optimised pat
 
 ## Versioning
 
-**Current version: 0.9.2 (Frame loop).** Each frame now runs in one inline loop for the common case: the CPU is running, code is in ROM or RAM, and no DMA or interrupt is pending. Anything else goes through the general `step()` path. Behaviour is unchanged (every executed instruction of 12 games matches 0.9.1). Gameplay speed of the slower games rose 6-33%.
+**Current version: 0.9.3 (Debugger).** Adds a debugger window, opened and closed with `D`: live disassembly, registers, stack and decoded I/O registers, with pause, single-step by instruction, scanline or frame, and breakpoints (see [Debugger window](#debugger-window)). Breakpoints stop on the exact cycle. With the window closed, emulation and speed are unchanged.
 
 Releases are numbered 0.x while features and accuracy are being built. From 0.9 onwards, performance and polish releases are numbered 0.9.1, 0.9.2 and so on until 1.0. Each release is a tagged merge of one pull request. [CHANGELOG.md](CHANGELOG.md) lists every release, and the [Developer's Logbook](docs/developer_logbook.html) explains each one in depth.
 
