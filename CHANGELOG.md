@@ -8,6 +8,29 @@ fix is correct.
 Test counts: Blargg = 33 non-sound ROMs, mooneye = 111 ROMs, unit tests = pytest.
 Speed is uncapped frames per second on Python 3.10; 60 is full speed.
 
+## 0.9.5 — Timeline in the debugger
+
+A fourth debugger tab, Timeline (F4): one captured frame drawn line by line
+and dot by dot.
+
+- The PPU mode at every point (OAM search, drawing, HBlank, VBlank), the
+  STAT interrupt line, and stretches where the CPU is halted.
+- The CPU's reads and writes of VRAM, OAM and the hardware registers, placed
+  at the line and dot they happen; reads and writes blocked by the PPU are
+  marked in red.
+- Interrupt requests and dispatches, LY=LYC, OAM DMA start and end.
+- Pointing at a line shows its drawing time split into its parts (172 dots,
+  fine scroll, window, sprites) and the accesses near that point; events and
+  accesses are also listed in time order.
+- `C` or Capture records the next frame from line 0, running or paused; Live
+  captures about 3 frames a second while the tab is shown.
+
+Positions are exact to 4 dots (one M-cycle). An interrupt whose IF bit is
+already set shows no new request. Recording runs only during a capture.
+
+No change in behaviour or speed with the window closed: every executed
+instruction of 12 games matches v0.9.4; test results unchanged.
+
 ## 0.9.4 — Memory and video in the debugger
 
 The debugger window gets tabs: CPU (F1, as in 0.9.3), Memory (F2) and Video (F3).
