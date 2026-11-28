@@ -106,6 +106,24 @@ A line is 456 dots: OAM search (80), pixel transfer (172 plus penalties), HBlank
 - **STAT:** the four sources are ORed into one line, and the interrupt fires on its rising edge only. LY shows the next line 4 dots early, and line 153 reads LY 0 after its first dots.
 - **LCD off** stops the PPU (LY 0, mode 0, a blank screen). LCD on restarts at line 0, without an OAM search on the first line.
 
+## Debugger
+
+`src/debugger/` adds a window opened with `D` (`Emulator._toggle_debugger`).
+
+| Part | File | Role |
+|---|---|---|
+| Recorder | `recorder.py` | Set as `cpu._on_instruction` while the window is open: keeps recent instructions and per-address counts, and checks breakpoints |
+| Stepping | `recorder.py` | `step_instruction` (wakes a halted CPU first), `cycles_to_next_line` |
+| Disassembler | `disasm.py` | Text from the opcode table; CB opcodes from their bit pattern; I/O addresses by name. `peek()` reads memory without side effects |
+| I/O decoder | `io_decode.py` | Hardware registers explained in words |
+| Window | `window.py` | Dear PyGui, redrawn once per frame; imported only when opened |
+
+**Breakpoints** need no support in the CPU core. The hook runs at the top of the frame loop, where all CPU state is already stored in the CPU object. On a breakpoint it raises `BreakpointHit`, and `run_until_cycle` settles the owed timer and PPU cycles in its `finally`. The caller therefore sees the machine exactly as plain stepping would leave it before that instruction. Resuming passes the breakpoint once.
+
+**The code listing** can't decode backwards reliably, since instructions vary in length. It starts from an address known to be an instruction start, taken from recently executed addresses, that decodes forward onto the current PC.
+
+With the window closed, the hook is `None` and the frame loop runs unchanged.
+
 ## Verification method
 
 Every release since 0.4 was checked against the previous one with harnesses kept outside the repository:

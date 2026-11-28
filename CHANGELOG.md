@@ -8,6 +8,22 @@ fix is correct.
 Test counts: Blargg = 33 non-sound ROMs, mooneye = 111 ROMs, unit tests = pytest.
 Speed is uncapped frames per second on Python 3.10; 60 is full speed.
 
+## 0.9.3 — Debugger
+
+A window that shows what the CPU is doing, opened and closed with D.
+
+- Live disassembly around the current instruction, with how often each
+  line ran in the last frame; registers, flags, stack; the I/O registers
+  decoded into words; recent instructions with their cycle.
+- Pause and resume (F5), step one instruction (F6), one scanline (F7) or
+  one frame (F8); breakpoints by clicking a code line or by address.
+- A breakpoint stops just before its instruction, with the timer and PPU
+  brought up to that exact cycle.
+- Optional: needs Dear PyGui (`pip install dearpygui`).
+
+No change in behaviour or speed with the window closed: every executed
+instruction of 12 games matches v0.9.2; test results unchanged.
+
 ## 0.9.2 — Frame loop
 
 Removes most of the per-instruction call overhead.

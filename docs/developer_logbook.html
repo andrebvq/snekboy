@@ -71,7 +71,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .line-h{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px 18px;align-items:baseline;margin-bottom:14px}
 .line-h b{font-size:16px}
 .line-h span{font-size:13px;color:var(--mute)}
-.rl{display:grid;grid-template-columns:repeat(11,minmax(0,1fr));gap:4px;position:relative}
+.rl{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:4px;position:relative}
 .rl a{display:grid;grid-template-rows:auto auto 92px 92px;gap:6px;text-decoration:none;color:var(--ink);text-align:center;font-size:13px;padding:4px 2px;border-radius:5px}
 .rl a:hover{background:var(--bg)}
 .rl .dot{width:18px;height:18px;border-radius:50%;margin:0 auto;border:4px solid var(--ink);background:var(--bg);position:relative;z-index:1}
@@ -121,6 +121,8 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
     <li><a href="#v0-9"><b>0.9</b><span>Handlers and HALT skip</span></a></li>
     <li><a href="#v0-9-1"><b>0.9.1</b><span>Lazy sync</span></a></li>
     <li><a href="#v0-9-2"><b>0.9.2</b><span>Frame loop</span></a></li>
+    <li class="grp">Tools</li>
+    <li><a href="#v0-9-3"><b>0.9.3</b><span>Debugger</span></a></li>
     <li class="grp">Reference</li>
     <li><a class="t" href="#method"><b>—</b><span>Verification method</span></a></li>
     <li><a class="t" href="#next"><b>—</b><span>Open problems</span></a></li>
@@ -132,7 +134,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 <article id="overview">
   <p class="ver">Overview</p>
   <h1>From a crashing Tetris to every DMG acceptance test</h1>
-  <p class="lede">SnekBoy 0.1 ran its CPU tests but crashed Tetris, had no cartridge mappers and ran at about a tenth of full speed. Eleven releases later, it passes all 93 DMG-relevant mooneye tests and dmg-acid2, plays every game tested, and runs 5 of 11 at full speed in pure Python.</p>
+  <p class="lede">SnekBoy 0.1 ran its CPU tests but crashed Tetris, had no cartridge mappers and ran at about a tenth of full speed. Eleven releases later, it passes all 93 DMG-relevant mooneye tests and dmg-acid2, plays every game tested, runs 5 of 11 at full speed in pure Python, and has a debugger that shows the game's code as it runs.</p>
   <p>This logbook records each release: the state of the emulator at the time, what was wrong, how each problem was diagnosed, why the fix matches the hardware, and how the result was verified. It is written for readers who want to learn how the Game Boy works, and how an emulator is checked, from the problems this one actually had.</p>
 
   <div class="line" aria-label="Release line">
@@ -217,6 +219,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
     <li><b>Speed to test with:</b> a first performance pass (0.4), because a test run at a tenth of full speed takes minutes.</li>
     <li><b>Accuracy area by area:</b> interrupts and timer (0.5), PPU (0.6), then the timing core (0.7).</li>
     <li><b>Speed with identical behaviour:</b> 0.8 to 0.9.2.</li>
+    <li><b>Tools to see inside:</b> the debugger (0.9.3).</li>
   </ol>
   <div class="take"><h3>Takeaway</h3><p>Passing CPU tests says little about a whole system. Most of the defects were in memory, I/O and the PPU, which the CPU tests do not exercise.</p></div>
 </article>
@@ -609,6 +612,47 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
   <div class="take"><h3>Takeaway</h3><p>Benchmark what users do. The intro benchmark was accurate but not representative, and a user's remark exposed it.</p></div>
 </article>
 
+<!-- ============================================================ 0.9.3 -->
+<article id="v0-9-3">
+  <p class="ver">0.9.3 · PR #14 · Debugger</p>
+  <h1>A window onto the running program</h1>
+  <p class="lede">The logbook explains what the hardware does; 0.9.3 lets you watch it. Pressing D opens a debugger beside the game, with the code being executed, the registers, the stack and the I/O registers in words, plus pause, stepping and breakpoints. Closed, it costs nothing.</p>
+  <div class="figs">
+    <div class="fig-n"><b>0</b><span>cost with the window closed</span></div>
+    <div class="fig-n"><b>Exact</b><span>breakpoint state, to the cycle</span></div>
+    <div class="fig-n"><b>96</b><span>unit tests (was 75)</span></div>
+  </div>
+  <h2>What it shows</h2>
+  <p>Opened on Zelda DX's title sequence, the code panel shows the game waiting for the next frame: <code>LDH A,($FFD1) / AND A / JR Z,$0371</code>, with a count of 1,509 for each line in the last frame. The game is polling a byte in high RAM that its VBlank handler sets. The I/O panel beside it decodes STAT as "mode 0 (HBlank), interrupts: LYC" and IE as "enabled: VBlank, STAT", so the reason for the loop is visible without reading any documentation.</p>
+  <div class="scroll"><table><thead><tr><th>Panel</th><th>Shows</th></tr></thead><tbody>
+    <tr><td>Code</td><td>Disassembly around the current instruction, with run counts; click a line for a breakpoint</td></tr>
+    <tr><td>CPU and stack</td><td>Registers, flags, IME, cycle count, LY; the top of the stack</td></tr>
+    <tr><td>Recent instructions</td><td>The last instructions run, with the T-cycle each started on</td></tr>
+    <tr><td>I/O registers</td><td>LCDC, STAT, LY, scroll, palettes, timer, IE/IF, joypad and serial, in words</td></tr>
+  </tbody></table></div>
+  <h2>Design</h2>
+  <div class="fix"><h3>Watching without changing anything</h3><dl>
+    <dt>Problem</dt><dd>Since 0.9.2 the frame loop runs most instructions inline, without calling <code>step()</code>, so there is no obvious place to observe them, and any per-instruction check costs speed.</dd>
+    <dt>Solution</dt><dd>The loop already has an optional hook, <code>_on_instruction</code>, read once per frame. The debugger attaches its recorder there only while the window is open. Closed, the hook is unset and the loop is exactly the 0.9.2 loop.</dd>
+  </dl></div>
+  <div class="fix"><h3>Breakpoints that stop on the exact cycle</h3><dl>
+    <dt>Problem</dt><dd>With lazy synchronisation (0.9.1), the timer and PPU are usually some cycles behind the CPU. A debugger that stopped at an arbitrary point would show a timer or LY that is wrong for that instruction.</dd>
+    <dt>Solution</dt><dd>The hook runs at the top of the loop, where every piece of CPU state is already saved. On a breakpoint it raises an exception, and the frame runner's existing clean-up pays all owed cycles on the way out. No change to the CPU core was needed. A test compares the stopped state, including timer, PPU and screen, with plain stepping to the same instruction.</dd>
+  </dl></div>
+  <div class="fix"><h3>Disassembling backwards</h3><dl>
+    <dt>Problem</dt><dd>Instructions are 1 to 3 bytes long, so starting a few bytes before PC can decode operand bytes as opcodes and show nonsense.</dd>
+    <dt>Solution</dt><dd>The listing starts from an address that is known to be an instruction start, because it was recently executed, and that decodes forward exactly onto PC.</dd>
+  </dl></div>
+  <div class="note"><h4>Game Boy note: reading memory has side effects</h4><p>A debugger must not disturb what it shows. On the Game Boy, reading P1 depends on which button group is selected, VRAM reads return 0xFF while the PPU is drawing, and in SnekBoy a read through the bus also updates the trace counters. The debugger uses a separate <code>peek()</code> that shows the value the CPU would see, without any of these effects.</p></div>
+  <h2>Verification</h2>
+  <ul>
+    <li>With the window closed: states, screens and instruction traces of 12 games identical to 0.9.2; test results unchanged; speed unchanged.</li>
+    <li>New tests: the disassembler against both opcode tables and the CPU's decoder; breakpoint state equal to plain stepping, then an identical finish after resuming; single steps follow the same instruction sequence as the frame runner; line steps advance exactly one line; an open debugger changes no state. Five planted bugs, including skipping the settle of owed cycles at a breakpoint, all made a test fail.</li>
+    <li>The application was driven with real key events: open, pause, step, line, frame, resume, close.</li>
+  </ul>
+  <div class="take"><h3>Takeaway</h3><p>A tool for observing a system should use the system's own consistency points. Stopping at the top of the frame loop, where the CPU state is complete and the existing clean-up restores the rest, made exact breakpoints a few lines of code.</p></div>
+</article>
+
 <!-- ============================================================ METHOD -->
 <article id="method">
   <p class="ver">Reference</p>
@@ -623,6 +667,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
     <tr><td>Instruction trace hashes</td><td>0.9</td><td>Every executed instruction, cycle for cycle</td></tr>
     <tr><td>Pinned host inputs</td><td>0.9</td><td>Comparisons are repeatable (frozen cartridge clock, scripted buttons)</td></tr>
     <tr><td>Gameplay benchmark</td><td>0.9.2</td><td>Speed numbers reflect play, not intros</td></tr>
+    <tr><td>Scripted key events</td><td>0.9.3</td><td>The application itself responds to keys (open, pause, step, close), not only the code under test</td></tr>
   </tbody></table></div>
   <h2>Rules that came out of it</h2>
   <ul>
@@ -637,13 +682,14 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 <article id="next">
   <p class="ver">Reference</p>
   <h1>Open problems</h1>
-  <p class="lede">What 0.9.2 does not do, and what would be needed.</p>
+  <p class="lede">What 0.9.3 does not do, and what would be needed.</p>
   <div class="scroll"><table><thead><tr><th>Item</th><th>State</th><th>What it would take</th></tr></thead><tbody>
     <tr><td>Audio (APU)</td><td>Not implemented</td><td>Four channels, the frame sequencer, and mixing to the host at a steady rate. Also costs speed.</td></tr>
     <tr><td>Speed in gameplay</td><td>6 of 11 games at 51-55 fps on Python 3.10</td><td>Measure Python 3.11+ on the current version (on 0.9 it was about 1.9× faster); a tile-row cache in the PPU; idle-loop detection</td></tr>
     <tr><td>OAM corruption bug</td><td>Not emulated</td><td>Corrupt OAM rows on 16-bit increments in mode 2; Blargg <code>oam_bug</code></td></tr>
     <tr><td>MBC1 multicart</td><td>Not implemented</td><td>Detect the multicart wiring and use the 4-bit bank layout</td></tr>
     <tr><td>Mid-line raster effects</td><td>Not shown; lines are drawn whole</td><td>A per-pixel or per-tile fetcher</td></tr>
+    <tr><td>Debugger, parts 2 and 3</td><td>Planned</td><td>Memory and video-memory viewers (tiles, maps, sprites), write breakpoints; a live hardware timeline (PPU modes per line, STAT line, timer, DMA)</td></tr>
     <tr><td>Game Boy Color</td><td>Out of scope</td><td>Double speed, VRAM and WRAM banks, colour palettes, HDMA</td></tr>
   </tbody></table></div>
 </article>
@@ -663,8 +709,9 @@ const R=[
  ['v0-8','0.8','CPU speed',26,93,'67',28.2],
  ['v0-9','0.9','HALT skip',26,93,'72',36.1],
  ['v0-9-1','0.9.1','Lazy sync',26,93,'75',43.7],
- ['v0-9-2','0.9.2','Frame loop',26,93,'75',56.8]];
-const THEME={'0.1':'First milestone','0.2':'Memory map','0.3':'Cartridge mappers','0.4':'Speed, part 1','0.5':'Interrupts and timer','0.6':'Graphics (PPU)','0.7':'Timing','0.8':'CPU speed','0.9':'Handlers, HALT skip','0.9.1':'Lazy sync','0.9.2':'Frame loop'};
+ ['v0-9-2','0.9.2','Frame loop',26,93,'75',56.8],
+ ['v0-9-3','0.9.3','Debugger',26,93,'96',56.8]];
+const THEME={'0.1':'First milestone','0.2':'Memory map','0.3':'Cartridge mappers','0.4':'Speed, part 1','0.5':'Interrupts and timer','0.6':'Graphics (PPU)','0.7':'Timing','0.8':'CPU speed','0.9':'Handlers, HALT skip','0.9.1':'Lazy sync','0.9.2':'Frame loop','0.9.3':'Debugger'};
 const maxM=111,maxF=60;
 document.getElementById('rl').innerHTML=R.map(r=>{
   const m=r[4]/maxM*100, f=r[6]==null?0:Math.min(r[6],maxF)/maxF*100;
