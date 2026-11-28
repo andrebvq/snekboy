@@ -112,17 +112,20 @@ A line is 456 dots: OAM search (80), pixel transfer (172 plus penalties), HBlank
 
 | Part | File | Role |
 |---|---|---|
-| Recorder | `recorder.py` | Set as `cpu._on_instruction` while the window is open: keeps recent instructions and per-address counts, and checks breakpoints |
+| Recorder | `recorder.py` | Attached while the window is open: its hook (`cpu._on_instruction`) keeps recent instructions and per-address counts and checks breakpoints; write breakpoints wrap `memory.write_byte` |
 | Stepping | `recorder.py` | `step_instruction` (wakes a halted CPU first), `cycles_to_next_line` |
 | Disassembler | `disasm.py` | Text from the opcode table; CB opcodes from their bit pattern; I/O addresses by name. `peek()` reads memory without side effects |
 | I/O decoder | `io_decode.py` | Hardware registers explained in words |
-| Window | `window.py` | A second pygame window (SDL2 window API), redrawn once per frame. It sees each event first and keeps only its own clicks and typing, so game keys and D/F5-F8 work from either window |
+| Video decoder | `video.py` | Tiles, background maps and sprites as colour numbers, from VRAM and OAM; tiles are decoded again only when their 16 bytes change |
+| Window | `window.py` | A second pygame window (SDL2 window API) with CPU, Memory and Video tabs; only the visible tab is drawn, every other frame while the game runs. It sees each event first and keeps only its own clicks and typing, so game keys and D/F5-F8 work from either window |
 
 **Breakpoints** need no support in the CPU core. The hook runs at the top of the frame loop, where all CPU state is already stored in the CPU object. On a breakpoint it raises `BreakpointHit`, and `run_until_cycle` settles the owed timer and PPU cycles in its `finally`. The caller therefore sees the machine exactly as plain stepping would leave it before that instruction. Resuming passes the breakpoint once.
 
 **The code listing** can't decode backwards reliably, since instructions vary in length. It starts from an address known to be an instruction start, taken from recently executed addresses, that decodes forward onto the current PC.
 
-With the window closed, the hook is `None` and the frame loop runs unchanged.
+**Write breakpoints** wrap `memory.write_byte` only while at least one is set and the window is open; every CPU write goes through it (`cpu._write`). A watched write is noted, and the hook raises `BreakpointHit` before the next instruction, so the stop is exact in the same way. Writes the hardware makes directly in the memory array (DIV, TIMA, OAM DMA) are not seen. An existing wrapper, such as the tracer's, stays underneath and is restored.
+
+With the window closed, the hook is `None`, `write_byte` is not wrapped, and the frame loop runs unchanged.
 
 ## Verification method
 

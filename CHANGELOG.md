@@ -8,6 +8,23 @@ fix is correct.
 Test counts: Blargg = 33 non-sound ROMs, mooneye = 111 ROMs, unit tests = pytest.
 Speed is uncapped frames per second on Python 3.10; 60 is full speed.
 
+## 0.9.4 — Memory and video in the debugger
+
+The debugger window gets tabs: CPU (F1, as in 0.9.3), Memory (F2) and Video (F3).
+
+- Memory: hex and text view of any address, with bytes that changed
+  highlighted; buttons for each region and a Go to box; the cartridge's
+  current ROM and RAM bank.
+- Write breakpoints: click a byte; the game stops right after the instruction
+  that writes it, and the status line names the address, old and new value
+  and the writing instruction.
+- Video: all 384 tiles, the background map with the visible screen outlined,
+  the palettes, and the 40 sprites, marking those off screen or dropped by
+  the 10-per-line limit. Pointing at a tile or the map shows its address.
+
+No change in behaviour or speed with the window closed: every executed
+instruction of 12 games matches v0.9.3; test results unchanged.
+
 ## 0.9.3 — Debugger
 
 A window that shows what the CPU is doing, opened and closed with D.
