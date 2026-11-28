@@ -167,8 +167,8 @@ class Emulator:
                     self.cpu.run_until_cycle(frame_end)
                     if self.recorder:
                         self.recorder.end_frame()
-            except BreakpointHit:
-                self.paused, self.pause_reason = True, "breakpoint"
+            except BreakpointHit as hit:
+                self.paused, self.pause_reason = True, hit.args[0]
             except NotImplementedError as e:
                 print(f"\nError: Unimplemented instruction: {e}")
                 print(f"PC: 0x{self.cpu.registers._pc:04X}")
@@ -238,7 +238,7 @@ class Emulator:
         """Open or close the debugger window. While it is closed the CPU has
         no instruction hook, so the emulator runs exactly as without it."""
         if self.debugger:
-            self.cpu._on_instruction = None
+            self.recorder.detach()                  # also removes a write-breakpoint wrapper
             self.display.event_filter = None
             self.debugger.close()
             self.debugger, self.paused, self.pause_reason = None, False, ""
@@ -246,9 +246,9 @@ class Emulator:
         from src.debugger.window import DebuggerWindow
         if self.recorder is None:
             self.recorder = Recorder(self.cpu)      # breakpoints survive closing the window
-        self.debugger = DebuggerWindow(self.cpu, self.recorder)
+        self.debugger = DebuggerWindow(self.cpu, self.recorder, self.display)
         self.display.event_filter = self.debugger.handle_event
-        self.cpu._on_instruction = self.recorder.hook
+        self.recorder.attach()
 
     def _debug_command(self, command, frame_end):
         """Handle D and F5-F8. Returns the (possibly moved) frame end."""
@@ -268,7 +268,7 @@ class Emulator:
         self.paused, self.pause_reason = True, command
         try:
             if command == "step":
-                step_instruction(cpu, rec)
+                self.pause_reason = step_instruction(cpu, rec) or "step"
             elif command == "line":
                 rec.resume()
                 cpu.run_until_cycle(cpu.total_cycles + cycles_to_next_line(cpu))
@@ -278,8 +278,8 @@ class Emulator:
                     frame_end += self.CYCLES_PER_FRAME
                 cpu.run_until_cycle(frame_end)
                 rec.end_frame()
-        except BreakpointHit:
-            self.pause_reason = "breakpoint"
+        except BreakpointHit as hit:
+            self.pause_reason = hit.args[0]
         return frame_end
 
     def save(self):
