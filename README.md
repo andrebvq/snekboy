@@ -23,7 +23,7 @@ The project is a learning exercise in hardware emulation: it aims to be correct 
 
 ## Quick start
 
-Requirements: Python 3.9 or newer (developed on 3.10) and pygame 2. The debugger window also needs Dear PyGui (`pip install dearpygui`); without it, everything else works.
+Requirements: Python 3.9 or newer (developed on 3.10) and pygame 2.
 
 ```bash
 git clone https://github.com/andrebvq/snekboy.git
@@ -89,7 +89,7 @@ The window loop asks the CPU to run 70,224 T-cycles, one frame, with `cpu.run_un
 | Blargg `oam_bug` | 3 / 9 | The DMG OAM corruption bug is not emulated |
 | mooneye-test-suite (DMG-relevant set) | 93 / 111 | Every failure targets another model (DMG0, MGB, SGB, CGB, AGB) or the MBC1 multicart |
 | dmg-acid2 | exact | 0 wrong pixels against the reference image |
-| Unit tests (pytest) | 96 / 96 | — |
+| Unit tests (pytest) | 97 / 97 | — |
 
 Blargg's sound tests are excluded, since there is no APU. The mooneye ROMs are not included in this repository.
 
@@ -101,7 +101,7 @@ Measured on Python 3.10 in gameplay, with the frame cap removed, on a set of 11 
 
 ```bash
 pip install pytest
-python -m pytest tests            # 96 unit tests, about a minute
+python -m pytest tests            # 97 unit tests, about a minute
 python tests/run_all_test_roms.py # Blargg ROMs from test_roms/, reported through the serial port
 ```
 
@@ -129,7 +129,7 @@ Press `D` while a game runs to open a second window showing what the CPU is doin
 | F7 | Run to the next scanline |
 | F8 | Run to the end of the frame |
 
-The keys work in either window. A breakpoint stops the game just before that instruction runs, with the timer and PPU brought up to that exact cycle. Paused mid-frame, the game window shows the frame as far as it has been drawn. With the window open, the emulator runs a little slower.
+The keys, including the game buttons, work in either window. ESC or the window's close button closes the debugger. A breakpoint stops the game just before that instruction runs, with the timer and PPU brought up to that exact cycle. Paused mid-frame, the game window shows the frame as far as it has been drawn. With the window open, the emulator runs a little slower.
 
 ### Other tools
 

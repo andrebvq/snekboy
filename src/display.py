@@ -57,6 +57,9 @@ class Display:
 
         # Commands from COMMAND_KEYS, collected by handle_events
         self.commands = []
+        # Optional callable(event) -> bool: the debugger window sees each event
+        # first and returns True for those it used (clicks, typing)
+        self.event_filter = None
 
         # Frame timing
         self.clock = pygame.time.Clock()
@@ -105,8 +108,12 @@ class Display:
             bool: False if quit event detected, True otherwise
         """
         for event in pygame.event.get():
+            if self.event_filter and self.event_filter(event):
+                continue
             if event.type == pygame.QUIT:
                 return False
+            if event.type == pygame.WINDOWCLOSE:
+                return False                # the game window; QUIT only comes with the last window
             elif event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_ESCAPE:
                     return False

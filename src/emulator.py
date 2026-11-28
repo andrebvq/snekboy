@@ -5,7 +5,7 @@ Main emulator loop with display
 from src.cpu import CPU
 from src.display import Display
 from src.tracer import Tracer
-from src.debugger import BreakpointHit, Recorder, gui_available, step_instruction, cycles_to_next_line
+from src.debugger import BreakpointHit, Recorder, step_instruction, cycles_to_next_line
 import time
 
 
@@ -189,9 +189,10 @@ class Emulator:
             # Limit to 60 FPS
             self.display.limit_fps()
 
-            if self.debugger and not self.debugger.update(
-                    self.paused, frame_count, self.display.get_fps(), self.pause_reason):
-                self._toggle_debugger()             # closed with its window button
+            # The debugger redraws every other frame while the game runs (its
+            # text can't be read faster anyway) and every frame when paused.
+            if self.debugger and (self.paused or frame_count % 2 == 0):
+                self.debugger.update(self.paused, frame_count, self.display.get_fps(), self.pause_reason)
 
             # Track VBlank for logging
             if self.enable_tracing and hasattr(self.cpu.memory, '_data'):
@@ -238,16 +239,15 @@ class Emulator:
         no instruction hook, so the emulator runs exactly as without it."""
         if self.debugger:
             self.cpu._on_instruction = None
+            self.display.event_filter = None
             self.debugger.close()
             self.debugger, self.paused, self.pause_reason = None, False, ""
-            return
-        if not gui_available():
-            print("The debugger needs Dear PyGui: pip install dearpygui")
             return
         from src.debugger.window import DebuggerWindow
         if self.recorder is None:
             self.recorder = Recorder(self.cpu)      # breakpoints survive closing the window
         self.debugger = DebuggerWindow(self.cpu, self.recorder)
+        self.display.event_filter = self.debugger.handle_event
         self.cpu._on_instruction = self.recorder.hook
 
     def _debug_command(self, command, frame_end):

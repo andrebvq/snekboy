@@ -19,7 +19,8 @@ A window that shows what the CPU is doing, opened and closed with D.
   one frame (F8); breakpoints by clicking a code line or by address.
 - A breakpoint stops just before its instruction, with the timer and PPU
   brought up to that exact cycle.
-- Optional: needs Dear PyGui (`pip install dearpygui`).
+- Drawn as a second pygame window: no extra dependency, and the game
+  keys and debugger keys work whichever window has focus.
 
 No change in behaviour or speed with the window closed: every executed
 instruction of 12 games matches v0.9.2; test results unchanged.

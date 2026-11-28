@@ -162,13 +162,11 @@ def test_single_steps_follow_the_executed_instructions():
     the frame runner records."""
     for seed in range(8):
         run, stepped = _cpu(seed), _cpu(seed)
-        rec = Recorder(run)
+        rec = Recorder(run, size=None)              # keep every instruction
         run._on_instruction = rec.hook
-        rec.recent = __import__("collections").deque(maxlen=None)
         run.run_until_cycle(FRAME)
         seen = list(rec.recent)
-        mine = Recorder(stepped)
-        mine.recent = __import__("collections").deque(maxlen=None)
+        mine = Recorder(stepped, size=None)
         while len(mine.recent) < len(seen) and not stepped.locked:
             step_instruction(stepped, mine)
         assert list(mine.recent)[:len(seen)] == seen[:len(mine.recent)], seed
@@ -187,3 +185,44 @@ def test_line_step_moves_to_the_next_line():
         cpu.run_until_cycle(cpu.total_cycles + cycles_to_next_line(cpu))
         assert cpu.ppu.ly == (line + 1) % 154
         assert cpu.ppu.cycle_counter < 12               # overshoot: at most one JR
+
+
+# --- window (headless, SDL dummy video driver) ----------------------------------------
+
+def test_window_input_and_close(monkeypatch):
+    """Clicks on code lines toggle breakpoints, typed hex adds one, ESC and the
+    close button ask to close, and closing leaves no window behind."""
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    pygame = pytest.importorskip("pygame")
+    pygame.init()
+    pygame.display.set_mode((160, 144))
+    from src.debugger.window import DebuggerWindow
+    cpu = _cpu(1)
+    rec = Recorder(cpu)
+    cpu._on_instruction = rec.hook
+    cpu.run_until_cycle(FRAME)
+    rec.end_frame()
+    try:
+        win = DebuggerWindow(cpu, rec)
+    except pygame.error as e:
+        pytest.skip(f"no second window on this video driver: {e}")
+    Ev = lambda t, **kw: pygame.event.Event(t, window=win.window, **kw)
+    for _ in range(2):
+        win.update(True, 1, 0.0, "paused")
+        rect, addr = win._code_rows[3]
+        assert win.handle_event(Ev(pygame.MOUSEBUTTONDOWN, pos=rect.center, button=1))
+        assert addr in rec.breakpoints
+        win.handle_event(Ev(pygame.MOUSEBUTTONDOWN, pos=rect.center, button=1))
+        assert addr not in rec.breakpoints
+
+    win.handle_event(Ev(pygame.MOUSEBUTTONDOWN, pos=win._input_rect.center, button=1))
+    for key in (pygame.K_0, pygame.K_2, pygame.K_e, pygame.K_d, pygame.K_RETURN):
+        assert win.handle_event(Ev(pygame.KEYDOWN, key=key))     # typing doesn't reach the game
+    assert 0x02ED in rec.breakpoints
+
+    assert not win.handle_event(Ev(pygame.KEYDOWN, key=pygame.K_z))   # game keys pass through
+    win.handle_event(Ev(pygame.KEYDOWN, key=pygame.K_ESCAPE))
+    win.handle_event(Ev(pygame.WINDOWCLOSE))
+    assert win.commands == ["debug", "debug"]
+    win.close()
+    pygame.quit()

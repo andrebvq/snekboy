@@ -35,9 +35,6 @@ dependencies = [
 dev = [
     "pytest>=7.0.0",
 ]
-debug = [
-    "dearpygui>=2.0",
-]
 
 [project.urls]
 Repository = "https://github.com/andrebvq/snekboy"

@@ -13,21 +13,31 @@ class Recorder:
     """Attached to cpu._on_instruction while the debugger is open. The CPU
     calls hook() before each instruction it runs (not for halted cycles)."""
 
-    def __init__(self, cpu, size: int = 64):
+    def __init__(self, cpu, size=64):       # size None: keep everything
         self.cpu = cpu
         self.recent = deque(maxlen=size)    # (total_cycles, pc) of recent instructions
         self.counts = {}                    # pc -> times run, current frame
         self.last_counts = {}               # the same for the last completed frame
-        self.breakpoints = set()
-        self._skip = None                   # pc whose breakpoint is passed once on resume
+        self.breakpoints = set()            # changed in place only: hook() holds a reference
+        self._skip = [None]                 # pc whose breakpoint is passed once on resume
+        self.hook = self._make_hook()
 
-    def hook(self):
-        pc = self.cpu.registers._pc
-        skip, self._skip = self._skip, None
-        if pc in self.breakpoints and pc != skip:
-            raise BreakpointHit(pc)
-        self.recent.append((self.cpu.total_cycles, pc))
-        self.counts[pc] = self.counts.get(pc, 0) + 1
+    def _make_hook(self):
+        """The per-instruction callback, as a closure over locals: it runs for
+        every instruction while the window is open, so lookups matter."""
+        cpu, regs, bps, skip = self.cpu, self.cpu.registers, self.breakpoints, self._skip
+        append, counts = self.recent.append, self.counts
+        get = counts.get
+
+        def hook():
+            pc = regs._pc
+            if pc in bps:
+                if pc != skip[0]:
+                    raise BreakpointHit(pc)
+            skip[0] = None
+            append((cpu.total_cycles, pc))
+            counts[pc] = get(pc, 0) + 1
+        return hook
 
     def record(self):
         """Note the next instruction without checking breakpoints (single step)."""
@@ -36,14 +46,15 @@ class Recorder:
         self.counts[pc] = self.counts.get(pc, 0) + 1
 
     def end_frame(self):
-        self.last_counts, self.counts = self.counts, {}
+        self.last_counts = dict(self.counts)
+        self.counts.clear()
 
     def resume(self):
         """Continue past a breakpoint at the current pc."""
-        self._skip = self.cpu.registers._pc
+        self._skip[0] = self.cpu.registers._pc
 
     def toggle(self, pc: int):
-        self.breakpoints ^= {pc & 0xFFFF}
+        self.breakpoints.symmetric_difference_update({pc & 0xFFFF})
 
 
 # --- stepping -----------------------------------------------------------------

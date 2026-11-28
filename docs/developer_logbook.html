@@ -620,7 +620,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
   <div class="figs">
     <div class="fig-n"><b>0</b><span>cost with the window closed</span></div>
     <div class="fig-n"><b>Exact</b><span>breakpoint state, to the cycle</span></div>
-    <div class="fig-n"><b>96</b><span>unit tests (was 75)</span></div>
+    <div class="fig-n"><b>97</b><span>unit tests (was 75)</span></div>
   </div>
   <h2>What it shows</h2>
   <p>Opened on Zelda DX's title sequence, the code panel shows the game waiting for the next frame: <code>LDH A,($FFD1) / AND A / JR Z,$0371</code>, with a count of 1,509 for each line in the last frame. The game is polling a byte in high RAM that its VBlank handler sets. The I/O panel beside it decodes STAT as "mode 0 (HBlank), interrupts: LYC" and IE as "enabled: VBlank, STAT", so the reason for the loop is visible without reading any documentation.</p>
@@ -643,12 +643,16 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
     <dt>Problem</dt><dd>Instructions are 1 to 3 bytes long, so starting a few bytes before PC can decode operand bytes as opcodes and show nonsense.</dd>
     <dt>Solution</dt><dd>The listing starts from an address that is known to be an instruction start, because it was recently executed, and that decodes forward exactly onto PC.</dd>
   </dl></div>
+  <div class="fix"><h3>A second window that closes</h3><dl>
+    <dt>Problem</dt><dd>The first version drew the debugger with Dear PyGui. In testing on Linux its window could not be removed: closing it left a frozen window on screen, and opening it again added a second one and then crashed. It also took keyboard focus, so the game stopped responding to its buttons.</dd>
+    <dt>Solution</dt><dd>The debugger is now a second pygame window, using the SDL2 window API in pygame 2. It opens and closes cleanly, and both windows share one event queue: the debugger takes only its own clicks and typing, and every other key goes to the game as before. A headless test drives its clicks, typing and close.</dd>
+  </dl></div>
   <div class="note"><h4>Game Boy note: reading memory has side effects</h4><p>A debugger must not disturb what it shows. On the Game Boy, reading P1 depends on which button group is selected, VRAM reads return 0xFF while the PPU is drawing, and in SnekBoy a read through the bus also updates the trace counters. The debugger uses a separate <code>peek()</code> that shows the value the CPU would see, without any of these effects.</p></div>
   <h2>Verification</h2>
   <ul>
     <li>With the window closed: states, screens and instruction traces of 12 games identical to 0.9.2; test results unchanged; speed unchanged.</li>
     <li>New tests: the disassembler against both opcode tables and the CPU's decoder; breakpoint state equal to plain stepping, then an identical finish after resuming; single steps follow the same instruction sequence as the frame runner; line steps advance exactly one line; an open debugger changes no state. Five planted bugs, including skipping the settle of owed cycles at a breakpoint, all made a test fail.</li>
-    <li>The application was driven with real key events: open, pause, step, line, frame, resume, close.</li>
+    <li>The application was driven with real keyboard and mouse input from the X server: open and close four times (D, ESC, close button), a game button pressed while the debugger has focus, the Step button, a breakpoint set by clicking a line and hit after resuming, and quitting with the debugger open.</li>
   </ul>
   <div class="take"><h3>Takeaway</h3><p>A tool for observing a system should use the system's own consistency points. Stopping at the top of the frame loop, where the CPU state is complete and the existing clean-up restores the rest, made exact breakpoints a few lines of code.</p></div>
 </article>
@@ -710,7 +714,7 @@ const R=[
  ['v0-9','0.9','HALT skip',26,93,'72',36.1],
  ['v0-9-1','0.9.1','Lazy sync',26,93,'75',43.7],
  ['v0-9-2','0.9.2','Frame loop',26,93,'75',56.8],
- ['v0-9-3','0.9.3','Debugger',26,93,'96',56.8]];
+ ['v0-9-3','0.9.3','Debugger',26,93,'97',56.8]];
 const THEME={'0.1':'First milestone','0.2':'Memory map','0.3':'Cartridge mappers','0.4':'Speed, part 1','0.5':'Interrupts and timer','0.6':'Graphics (PPU)','0.7':'Timing','0.8':'CPU speed','0.9':'Handlers, HALT skip','0.9.1':'Lazy sync','0.9.2':'Frame loop','0.9.3':'Debugger'};
 const maxM=111,maxF=60;
 document.getElementById('rl').innerHTML=R.map(r=>{

@@ -4,7 +4,7 @@
 
 ```bash
 pip install pytest
-python -m pytest tests                 # all 96 unit tests, about a minute
+python -m pytest tests                 # all 97 unit tests, about a minute
 python -m pytest tests/test_ppu.py -q  # one file
 python tests/run_all_test_roms.py      # Blargg ROMs from test_roms/
 ```
@@ -26,7 +26,7 @@ python tests/run_all_test_roms.py      # Blargg ROMs from test_roms/
 | `test_memory.py` | 4 | Basic reads and writes |
 | `test_memory_map.py` | 6 | Read-only ROM, echo RAM, unusable area, unused I/O bits, FF50, post-boot values |
 | `test_cartridge.py` | 10 | MBC1/2/3/5 banking, RAM enable, MBC3 clock, saves |
-| `test_debugger.py` | 21 | Disassembler against the opcode tables; breakpoints stop in the exact state plain stepping reaches; resuming, single steps and line steps; an open debugger doesn't change emulation |
+| `test_debugger.py` | 22 | Disassembler against the opcode tables; breakpoints stop in the exact state plain stepping reaches; resuming, single steps and line steps; an open debugger doesn't change emulation; the window's clicks, typing and close (headless) |
 | `test_display.py` | 2 | Palette shades and palette switching |
 | `test_joypad.py` | script | P1 group selection and button bits; its checks run when pytest imports it |
 
