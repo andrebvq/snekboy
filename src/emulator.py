@@ -5,6 +5,7 @@ Main emulator loop with display
 from src.cpu import CPU
 from src.display import Display
 from src.tracer import Tracer
+from src.debugger import BreakpointHit, Recorder, gui_available, step_instruction, cycles_to_next_line
 import time
 
 
@@ -41,6 +42,12 @@ class Emulator:
         self.cpu = CPU()
         self.display = Display()
         self.running = False
+
+        # Debugger (D key): window, instruction recorder, paused state
+        self.debugger = None
+        self.recorder = None
+        self.paused = False
+        self.pause_reason = ""
 
         if self.enable_tracing:
             self._setup_tracing()
@@ -128,6 +135,7 @@ class Emulator:
         print("  A/B/Start/Select: A, S, Z, X")
         print("  D-Pad (Up/Down/Left/Right): I, K, J, L")
         print("  Palette: P (green / classic / grey)")
+        print("  Debugger: D (F5 run/pause, F6 step, F7 line, F8 frame)")
         print("  Quit: ESC")
         print()
 
@@ -141,12 +149,26 @@ class Emulator:
                 self.running = False
                 break
 
+            commands = self.display.commands + (self.debugger.commands if self.debugger else [])
+            self.display.commands.clear()
+            if self.debugger:
+                self.debugger.commands.clear()
+            for command in commands:
+                frame_end = self._debug_command(command, frame_end)
+
             # Run CPU for one frame worth of cycles. The frame end is a fixed
             # cycle count, so cycles the last instruction ran past it count
-            # towards the next frame instead of being dropped.
-            frame_end += self.CYCLES_PER_FRAME
+            # towards the next frame instead of being dropped. A breakpoint
+            # can stop the frame early; it then continues from where it stopped.
             try:
-                self.cpu.run_until_cycle(frame_end)
+                if not self.paused:
+                    while self.cpu.total_cycles >= frame_end:
+                        frame_end += self.CYCLES_PER_FRAME
+                    self.cpu.run_until_cycle(frame_end)
+                    if self.recorder:
+                        self.recorder.end_frame()
+            except BreakpointHit:
+                self.paused, self.pause_reason = True, "breakpoint"
             except NotImplementedError as e:
                 print(f"\nError: Unimplemented instruction: {e}")
                 print(f"PC: 0x{self.cpu.registers._pc:04X}")
@@ -166,6 +188,10 @@ class Emulator:
 
             # Limit to 60 FPS
             self.display.limit_fps()
+
+            if self.debugger and not self.debugger.update(
+                    self.paused, frame_count, self.display.get_fps(), self.pause_reason):
+                self._toggle_debugger()             # closed with its window button
 
             # Track VBlank for logging
             if self.enable_tracing and hasattr(self.cpu.memory, '_data'):
@@ -202,8 +228,59 @@ class Emulator:
             self.tracer.close()
             print(f"Trace file closed: {self.trace_file}")
 
+        if self.debugger:
+            self._toggle_debugger()
         self.save()
         self.display.close()
+
+    def _toggle_debugger(self):
+        """Open or close the debugger window. While it is closed the CPU has
+        no instruction hook, so the emulator runs exactly as without it."""
+        if self.debugger:
+            self.cpu._on_instruction = None
+            self.debugger.close()
+            self.debugger, self.paused, self.pause_reason = None, False, ""
+            return
+        if not gui_available():
+            print("The debugger needs Dear PyGui: pip install dearpygui")
+            return
+        from src.debugger.window import DebuggerWindow
+        if self.recorder is None:
+            self.recorder = Recorder(self.cpu)      # breakpoints survive closing the window
+        self.debugger = DebuggerWindow(self.cpu, self.recorder)
+        self.cpu._on_instruction = self.recorder.hook
+
+    def _debug_command(self, command, frame_end):
+        """Handle D and F5-F8. Returns the (possibly moved) frame end."""
+        if command == "debug":
+            self._toggle_debugger()
+            return frame_end
+        if not self.debugger:
+            return frame_end
+        cpu, rec = self.cpu, self.recorder
+        if command == "run":
+            if self.paused:
+                rec.resume()                        # continue past a breakpoint here
+                self.paused, self.pause_reason = False, ""
+            else:
+                self.paused, self.pause_reason = True, "paused"
+            return frame_end
+        self.paused, self.pause_reason = True, command
+        try:
+            if command == "step":
+                step_instruction(cpu, rec)
+            elif command == "line":
+                rec.resume()
+                cpu.run_until_cycle(cpu.total_cycles + cycles_to_next_line(cpu))
+            elif command == "frame":
+                rec.resume()
+                while cpu.total_cycles >= frame_end:
+                    frame_end += self.CYCLES_PER_FRAME
+                cpu.run_until_cycle(frame_end)
+                rec.end_frame()
+        except BreakpointHit:
+            self.pause_reason = "breakpoint"
+        return frame_end
 
     def save(self):
         """Write battery-backed cartridge RAM to the .sav file."""
