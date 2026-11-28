@@ -71,7 +71,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .line-h{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px 18px;align-items:baseline;margin-bottom:14px}
 .line-h b{font-size:16px}
 .line-h span{font-size:13px;color:var(--mute)}
-.rl{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:4px;position:relative}
+.rl{display:grid;grid-template-columns:repeat(14,minmax(0,1fr));gap:4px;position:relative}
 .rl a{display:grid;grid-template-rows:auto auto 92px 92px;gap:6px;text-decoration:none;color:var(--ink);text-align:center;font-size:13px;padding:4px 2px;border-radius:5px}
 .rl a:hover{background:var(--bg)}
 .rl .dot{width:18px;height:18px;border-radius:50%;margin:0 auto;border:4px solid var(--ink);background:var(--bg);position:relative;z-index:1}
@@ -124,6 +124,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
     <li class="grp">Tools</li>
     <li><a href="#v0-9-3"><b>0.9.3</b><span>Debugger</span></a></li>
     <li><a href="#v0-9-4"><b>0.9.4</b><span>Memory and video</span></a></li>
+    <li><a href="#v0-9-5"><b>0.9.5</b><span>Timeline</span></a></li>
     <li class="grp">Reference</li>
     <li><a class="t" href="#method"><b>—</b><span>Verification method</span></a></li>
     <li><a class="t" href="#next"><b>—</b><span>Open problems</span></a></li>
@@ -135,7 +136,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 <article id="overview">
   <p class="ver">Overview</p>
   <h1>From a crashing Tetris to every DMG acceptance test</h1>
-  <p class="lede">SnekBoy 0.1 ran its CPU tests but crashed Tetris, had no cartridge mappers and ran at about a tenth of full speed. Twelve releases later, it passes all 93 DMG-relevant mooneye tests and dmg-acid2, plays every game tested, runs 5 of 11 at full speed in pure Python, and has a debugger that shows the game's code as it runs.</p>
+  <p class="lede">SnekBoy 0.1 ran its CPU tests but crashed Tetris, had no cartridge mappers and ran at about a tenth of full speed. Thirteen releases later, it passes all 93 DMG-relevant mooneye tests and dmg-acid2, plays every game tested, runs 5 of 11 at full speed in pure Python, and has a debugger that shows the game's code, data and timing as it runs.</p>
   <p>This logbook records each release: the state of the emulator at the time, what was wrong, how each problem was diagnosed, why the fix matches the hardware, and how the result was verified. It is written for readers who want to learn how the Game Boy works, and how an emulator is checked, from the problems this one actually had.</p>
 
   <div class="line" aria-label="Release line">
@@ -220,7 +221,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
     <li><b>Speed to test with:</b> a first performance pass (0.4), because a test run at a tenth of full speed takes minutes.</li>
     <li><b>Accuracy area by area:</b> interrupts and timer (0.5), PPU (0.6), then the timing core (0.7).</li>
     <li><b>Speed with identical behaviour:</b> 0.8 to 0.9.2.</li>
-    <li><b>Tools to see inside:</b> the debugger (0.9.3), with memory and video views (0.9.4).</li>
+    <li><b>Tools to see inside:</b> the debugger (0.9.3), with memory and video views (0.9.4) and a frame timeline (0.9.5).</li>
   </ol>
   <div class="take"><h3>Takeaway</h3><p>Passing CPU tests says little about a whole system. Most of the defects were in memory, I/O and the PPU, which the CPU tests do not exercise.</p></div>
 </article>
@@ -707,6 +708,64 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
   <div class="take"><h3>Takeaway</h3><p>A write breakpoint answers "who changes this, and when", which reading code rarely answers quickly. On the Game Boy, where effects depend on the line being drawn, the line number at each stop is often the whole explanation.</p></div>
 </article>
 
+<!-- ============================================================ 0.9.5 -->
+<article id="v0-9-5">
+  <p class="ver">0.9.5 · PR #16 · Timeline</p>
+  <h1>Seeing time: one frame, dot by dot</h1>
+  <p class="lede">Many Game Boy effects depend not on what the code does but on when it does it: which line is being drawn, whether the PPU is in HBlank, whether an interrupt has fired yet. 0.9.5 adds a Timeline tab that captures one frame and places everything the hardware and the CPU did on a grid of 154 lines by 456 dots.</p>
+  <div class="figs">
+    <div class="fig-n"><b>70,224</b><span>dots in one captured frame</span></div>
+    <div class="fig-n"><b>4 dots</b><span>resolution: one M-cycle</span></div>
+    <div class="fig-n"><b>124</b><span>unit tests (was 108)</span></div>
+  </div>
+  <h2>What it shows: the split screen again, now in time</h2>
+  <p>In 0.9.4 a write breakpoint showed that Super Mario Land writes SCX at line 15, from its STAT interrupt. One capture of a gameplay frame shows the whole sequence, to the dot:</p>
+  <div class="scroll"><table><thead><tr><th>Line:dot</th><th>What happens</th></tr></thead><tbody>
+    <tr><td>15:0</td><td>LY becomes 15 = LYC; the STAT line rises, the interrupt is requested, and the halted CPU wakes and jumps to <code>0048</code></td></tr>
+    <tr><td>15:76 to 15:236</td><td>The handler reads STAT at <code>0097</code> every 32 dots: mode 2 (OAM search) once, then mode 3 (drawing) five times</td></tr>
+    <tr><td>15:268</td><td>STAT reads mode 0: line 15 is drawn, HBlank has begun</td></tr>
+    <tr><td>15:336</td><td><code>00A5</code> writes SCX, safely in HBlank, so line 16 is the first drawn with the level's scroll</td></tr>
+    <tr><td>16:20</td><td>The CPU halts until the next interrupt</td></tr>
+    <tr><td>144:0</td><td>VBlank: the interrupt at <code>0040</code></td></tr>
+    <tr><td>145:16 to 146:200</td><td>OAM DMA copies the sprite table: exactly 640 dots, 160 M-cycles</td></tr>
+    <tr><td>147:76, 147:88</td><td><code>0089</code> and <code>008B</code> reset SCX and SCY for the status bar</td></tr>
+    <tr><td>147:360 to 148:132</td><td>The joypad is read: select a button group, read P1 repeatedly while the lines settle</td></tr>
+  </tbody></table></div>
+  <p>The diagram makes the rest visible at a glance: the CPU is halted for most of the frame (darker colours), and the drawing area's right edge moves on lines with sprites, by up to 13 dots in this frame.</p>
+  <h2>The tab</h2>
+  <div class="scroll"><table><thead><tr><th>Part</th><th>Shows</th></tr></thead><tbody>
+    <tr><td>Diagram</td><td>One row per line, one column per dot, coloured by PPU mode; a strip under each row for the STAT line and OAM DMA; marks for CPU reads, writes, blocked accesses, interrupt requests and dispatches</td></tr>
+    <tr><td>At the mouse</td><td>Line and dot; that line's drawing time split into 172 dots, fine scroll, window and sprites; the accesses and events near that point</td></tr>
+    <tr><td>In order</td><td>All events, or all accesses, in time order with line, dot and instruction address</td></tr>
+    <tr><td>Capture, Live</td><td><code>C</code> records the next frame from line 0, running or paused; Live repeats it about 3 times a second while the tab is shown</td></tr>
+  </tbody></table></div>
+  <h2>Design</h2>
+  <div class="fix"><h3>Exact positions without changing the core</h3><dl>
+    <dt>Problem</dt><dd>Since 0.9.1 the timer and PPU are advanced lazily, in batches, only when something could observe them. A timeline needs the state at every point of the frame, and the position of every access.</dd>
+    <dt>Solution</dt><dd>A capture runs the CPU through the plain <code>step()</code> path and wraps four instance methods for its duration. The clock wrapper advances the timer and PPU 4 dots at a time and samples them after each step. The memory wrappers record the CPU's accesses to VRAM, OAM and I/O. The core already brings the PPU up to date before exactly those accesses, so their line and dot are the ones the game observes; a test checks them against a normal run. The wrappers are removed afterwards, putting back a write breakpoint's wrapper if one was there.</dd>
+  </dl></div>
+  <div class="fix"><h3>Separating the CPU from the hardware</h3><dl>
+    <dt>Problem</dt><dd>The interrupt machinery reads and writes IF through the same functions as the CPU, and a write to STAT can itself raise an interrupt. Recorded naively, these show up as accesses the program never made, and the CPU clearing IF would look like nothing while the hardware setting it looked like a CPU write.</dd>
+    <dt>Solution</dt><dd>Anything that happens inside a recorded access, a clock step or an interrupt dispatch counts as hardware: it can appear as an event (a request is a rising IF bit), never as an access. The CPU's own IF writes update the reference state, so they are not mistaken for requests.</dd>
+  </dl></div>
+  <div class="fix"><h3>A test that found the diagram one step early</h3><dl>
+    <dt>Problem</dt><dd>The first version sampled the PPU after each 4-dot step and painted those 4 dots with the result. The test comparing every line with the PPU found OAM search 76 dots long instead of 80.</dd>
+    <dt>Diagnosis</dt><dd>The switch to drawing happens at the end of the step covering dots 76 to 80. Painted with the state after it, those dots showed drawing.</dd>
+    <dt>Solution</dt><dd>Each sample now covers the 4 dots before the PPU position, with the state as they began. Every line then has exactly 80 dots of OAM search, and drawing lengths match the PPU's to within one step.</dd>
+  </dl></div>
+  <div class="note"><h4>Game Boy note: the frame's dot budget</h4><p>A frame is 154 lines of 456 dots, 70,224 in all; at 4.19 MHz that is 59.7 frames a second. Lines 0 to 143 are visible: 80 dots of OAM search, then drawing, then HBlank for the rest. Drawing takes 172 dots plus the fine scroll (SCX mod 8), 6 if the window starts on the line, and a stall for each sprite fetched, so HBlank is what is left. Lines 144 to 153 are VBlank. VRAM can't be read during drawing and OAM can't during OAM search and drawing; reads there return $FF. Code that changes registers between lines, like Super Mario Land's scroll split, has to wait for HBlank, and the only way to find it is to read STAT, as the handler above does.</p></div>
+  <h2>Verification</h2>
+  <ul>
+    <li>With the window closed: states, screens and instruction traces of 12 games identical to 0.9.4; test results unchanged. The CPU, PPU and memory code is unchanged.</li>
+    <li>A captured frame leaves the machine in the same state as a plain run, and the run continues identically afterwards.</li>
+    <li>Every line's modes against the PPU: 80 dots of OAM search, drawing as long as the PPU's own drawing time, VBlank on lines 144 to 153, on scenes with sprites, fine scroll and the window.</li>
+    <li>The line and dot of every LY and DIV read equal those of a normal run with lazy sync; VRAM reads during drawing are recorded as blocked and $FF; a LYC interrupt is requested at line 40, dot 0, and dispatched right after.</li>
+    <li>The application was driven with real keyboard and mouse input: capture while running and while paused, Live on and off, <code>C</code> in the game window (no capture), closing the window.</li>
+    <li>Nine planted bugs, among them sampling at the end of the step, recording hardware writes as CPU accesses and a frame start 4 dots early, each made a test fail. Two first attempts did not, and turned out to change nothing: one moved a line that had no effect, the other removed a line that was already dead code, now deleted.</li>
+  </ul>
+  <div class="take"><h3>Takeaway</h3><p>A breakpoint answers what happened; a timeline answers when, relative to everything else. On hardware where the same write means different things in HBlank and in the middle of a line, the dot is part of the explanation.</p></div>
+</article>
+
 <!-- ============================================================ METHOD -->
 <article id="method">
   <p class="ver">Reference</p>
@@ -738,14 +797,14 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 <article id="next">
   <p class="ver">Reference</p>
   <h1>Open problems</h1>
-  <p class="lede">What 0.9.4 does not do, and what would be needed.</p>
+  <p class="lede">What 0.9.5 does not do, and what would be needed.</p>
   <div class="scroll"><table><thead><tr><th>Item</th><th>State</th><th>What it would take</th></tr></thead><tbody>
     <tr><td>Audio (APU)</td><td>Not implemented</td><td>Four channels, the frame sequencer, and mixing to the host at a steady rate. Also costs speed.</td></tr>
     <tr><td>Speed in gameplay</td><td>6 of 11 games at 51-55 fps on Python 3.10</td><td>Measure Python 3.11+ on the current version (on 0.9 it was about 1.9× faster); a tile-row cache in the PPU; idle-loop detection</td></tr>
     <tr><td>OAM corruption bug</td><td>Not emulated</td><td>Corrupt OAM rows on 16-bit increments in mode 2; Blargg <code>oam_bug</code></td></tr>
     <tr><td>MBC1 multicart</td><td>Not implemented</td><td>Detect the multicart wiring and use the 4-bit bank layout</td></tr>
     <tr><td>Mid-line raster effects</td><td>Not shown; lines are drawn whole</td><td>A per-pixel or per-tile fetcher</td></tr>
-    <tr><td>Debugger, part 3</td><td>Planned</td><td>A live hardware timeline: PPU modes per line, the STAT interrupt line, timer and DMA, with the CPU's accesses placed on it</td></tr>
+    <tr><td>Timeline detail</td><td>4-dot resolution; a request for an interrupt already pending is not shown</td><td>Hooks inside the PPU's event steps and the interrupt request function, at a cost to speed only while capturing</td></tr>
     <tr><td>Game Boy Color</td><td>Out of scope</td><td>Double speed, VRAM and WRAM banks, colour palettes, HDMA</td></tr>
   </tbody></table></div>
 </article>
@@ -767,8 +826,9 @@ const R=[
  ['v0-9-1','0.9.1','Lazy sync',26,93,'75',43.7],
  ['v0-9-2','0.9.2','Frame loop',26,93,'75',56.8],
  ['v0-9-3','0.9.3','Debugger',26,93,'97',56.8],
- ['v0-9-4','0.9.4','Memory, video',26,93,'108',56.8]];
-const THEME={'0.1':'First milestone','0.2':'Memory map','0.3':'Cartridge mappers','0.4':'Speed, part 1','0.5':'Interrupts and timer','0.6':'Graphics (PPU)','0.7':'Timing','0.8':'CPU speed','0.9':'Handlers, HALT skip','0.9.1':'Lazy sync','0.9.2':'Frame loop','0.9.3':'Debugger','0.9.4':'Memory and video'};
+ ['v0-9-4','0.9.4','Memory, video',26,93,'108',56.8],
+ ['v0-9-5','0.9.5','Timeline',26,93,'124',56.8]];
+const THEME={'0.1':'First milestone','0.2':'Memory map','0.3':'Cartridge mappers','0.4':'Speed, part 1','0.5':'Interrupts and timer','0.6':'Graphics (PPU)','0.7':'Timing','0.8':'CPU speed','0.9':'Handlers, HALT skip','0.9.1':'Lazy sync','0.9.2':'Frame loop','0.9.3':'Debugger','0.9.4':'Memory and video','0.9.5':'Timeline'};
 const maxM=111,maxF=60;
 document.getElementById('rl').innerHTML=R.map(r=>{
   const m=r[4]/maxM*100, f=r[6]==null?0:Math.min(r[6],maxF)/maxF*100;

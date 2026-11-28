@@ -6,6 +6,7 @@ from src.cpu import CPU
 from src.display import Display
 from src.tracer import Tracer
 from src.debugger import BreakpointHit, Recorder, step_instruction, cycles_to_next_line
+from src.debugger.timeline import capture_frame, cycles_to_frame_start
 import time
 
 
@@ -48,6 +49,7 @@ class Emulator:
         self.recorder = None
         self.paused = False
         self.pause_reason = ""
+        self.capture_pending = False        # Capture asked for while running
 
         if self.enable_tracing:
             self._setup_tracing()
@@ -164,11 +166,17 @@ class Emulator:
                 if not self.paused:
                     while self.cpu.total_cycles >= frame_end:
                         frame_end += self.CYCLES_PER_FRAME
-                    self.cpu.run_until_cycle(frame_end)
+                    if self.debugger and (self.capture_pending or self.debugger.live_due(frame_count)):
+                        self.capture_pending = False
+                        self._capture()
+                    else:
+                        self.cpu.run_until_cycle(frame_end)
                     if self.recorder:
                         self.recorder.end_frame()
             except BreakpointHit as hit:
                 self.paused, self.pause_reason = True, hit.args[0]
+                if getattr(hit, "timeline", None) is not None and self.debugger:
+                    self.debugger.timeline = hit.timeline
             except NotImplementedError as e:
                 print(f"\nError: Unimplemented instruction: {e}")
                 print(f"PC: 0x{self.cpu.registers._pc:04X}")
@@ -242,6 +250,7 @@ class Emulator:
             self.display.event_filter = None
             self.debugger.close()
             self.debugger, self.paused, self.pause_reason = None, False, ""
+            self.capture_pending = False
             return
         from src.debugger.window import DebuggerWindow
         if self.recorder is None:
@@ -265,9 +274,18 @@ class Emulator:
             else:
                 self.paused, self.pause_reason = True, "paused"
             return frame_end
-        self.paused, self.pause_reason = True, command
+        if command == "capture":
+            if not self.paused:
+                self.capture_pending = True         # during the next frame's run
+                return frame_end
+            self.pause_reason = "captured frame"
+            rec.resume()
+        else:
+            self.paused, self.pause_reason = True, command
         try:
-            if command == "step":
+            if command == "capture":
+                self._capture()
+            elif command == "step":
                 self.pause_reason = step_instruction(cpu, rec) or "step"
             elif command == "line":
                 rec.resume()
@@ -280,7 +298,16 @@ class Emulator:
                 rec.end_frame()
         except BreakpointHit as hit:
             self.pause_reason = hit.args[0]
+            if getattr(hit, "timeline", None) is not None:
+                self.debugger.timeline = hit.timeline
         return frame_end
+
+    def _capture(self):
+        """Run to the start of line 0, then record one whole frame on the
+        Timeline tab. The emulator's frame counting carries on from there."""
+        cpu = self.cpu
+        cpu.run_until_cycle(cpu.total_cycles + cycles_to_frame_start(cpu))
+        self.debugger.timeline = capture_frame(cpu, cpu.total_cycles + self.CYCLES_PER_FRAME, self.recorder)
 
     def save(self):
         """Write battery-backed cartridge RAM to the .sav file."""

@@ -89,7 +89,7 @@ The window loop asks the CPU to run 70,224 T-cycles, one frame, with `cpu.run_un
 | Blargg `oam_bug` | 3 / 9 | The DMG OAM corruption bug is not emulated |
 | mooneye-test-suite (DMG-relevant set) | 93 / 111 | Every failure targets another model (DMG0, MGB, SGB, CGB, AGB) or the MBC1 multicart |
 | dmg-acid2 | exact | 0 wrong pixels against the reference image |
-| Unit tests (pytest) | 108 / 108 | — |
+| Unit tests (pytest) | 124 / 124 | — |
 
 Blargg's sound tests are excluded, since there is no APU. The mooneye ROMs are not included in this repository.
 
@@ -101,7 +101,7 @@ Measured on Python 3.10 in gameplay, with the frame cap removed, on a set of 11 
 
 ```bash
 pip install pytest
-python -m pytest tests            # 108 unit tests, about a minute
+python -m pytest tests            # 124 unit tests, about a minute
 python tests/run_all_test_roms.py # Blargg ROMs from test_roms/, reported through the serial port
 ```
 
@@ -111,13 +111,14 @@ The unit tests cover each component. Several are differential: the optimised pat
 
 ### Debugger window
 
-Press `D` while a game runs to open a second window showing what the game is doing; press `D` again to close it. While it is closed, the emulator runs exactly as without it. The window has three tabs.
+Press `D` while a game runs to open a second window showing what the game is doing; press `D` again to close it. While it is closed, the emulator runs exactly as without it. The window has four tabs.
 
 | Tab | Shows |
 |---|---|
 | CPU (F1) | Disassembly around the current instruction (`>`), with how many times each line ran in the last frame (`x412`); click a line to set or clear a breakpoint (`*`). Registers, flags, IME, cycle count, LY; the stack; recent instructions with the T-cycle each started on; the I/O registers decoded into words |
 | Memory (F2) | Any address range in hex and text, with bytes that changed highlighted. Buttons for each region, a Go to box, the cartridge's current ROM and RAM bank. Click a byte to set or clear a write breakpoint |
 | Video (F3) | All 384 tiles; the background map with the visible screen outlined; the palettes; the 40 sprites with position, tile and flags, marking those off screen or dropped by the 10-per-line limit. Point at a tile or the map to see its address |
+| Timeline (F4) | One captured frame, line by line and dot by dot: the PPU mode at every point, the STAT interrupt line, HALT, the CPU's reads and writes of video memory, OAM and the hardware registers (blocked ones in red), interrupt requests and dispatches, LY=LYC and OAM DMA. Point at it for the line's drawing time and what happened there; the events and accesses are also listed in order. `C` or Capture records the next frame, running or paused; Live captures about 3 frames a second while the tab is shown |
 
 | Key | Action |
 |---|---|
@@ -128,7 +129,7 @@ Press `D` while a game runs to open a second window showing what the game is doi
 
 The keys, including the game buttons, work in either window. ESC or the window's close button closes the debugger.
 
-A code breakpoint stops the game just before that instruction runs; a write breakpoint stops it just after the instruction that wrote, and the status line names the address, the old and new value and the writing instruction. Either way, the timer and PPU are brought up to that exact cycle. Writes made by the hardware itself (the timer counting, OAM DMA) don't trigger write breakpoints. Paused mid-frame, the game window shows the frame as far as it has been drawn. With the window open, the emulator runs slower.
+A code breakpoint stops the game just before that instruction runs; a write breakpoint stops it just after the instruction that wrote, and the status line names the address, the old and new value and the writing instruction. Either way, the timer and PPU are brought up to that exact cycle. Writes made by the hardware itself (the timer counting, OAM DMA) don't trigger write breakpoints. Paused mid-frame, the game window shows the frame as far as it has been drawn. With the window open, the emulator runs slower, and slower again in Live mode.
 
 ### Other tools
 
@@ -142,7 +143,7 @@ A code breakpoint stops the game just before that instruction runs; a write brea
 
 | Document | Contents |
 |---|---|
-| [Developer's Logbook](docs/developer_logbook.html) | Every release from 0.1 to 0.9.4: the state of the emulator, the problems and their diagnosis, each fix with the hardware behaviour behind it, and how it was verified. Open it in a browser. |
+| [Developer's Logbook](docs/developer_logbook.html) | Every release from 0.1 to 0.9.5: the state of the emulator, the problems and their diagnosis, each fix with the hardware behaviour behind it, and how it was verified. Open it in a browser. |
 | [docs/architecture.md](docs/architecture.md) | How the emulator is built: components, timing model, frame loop, optimisations |
 | [docs/gameboy_reference.md](docs/gameboy_reference.md) | Compact Game Boy hardware reference: memory map, registers, timings |
 | [docs/opcode_reference.md](docs/opcode_reference.md) | Instruction groups with cycles and flag effects |
@@ -152,7 +153,7 @@ A code breakpoint stops the game just before that instruction runs; a write brea
 
 ## Versioning
 
-**Current version: 0.9.4 (Memory and video in the debugger).** The debugger window gains two tabs: Memory, a hex view of any address with changed bytes highlighted and write breakpoints, and Video, with the tiles, the background map, the palettes and the 40 sprites (see [Debugger window](#debugger-window)). With the window closed, emulation and speed are unchanged.
+**Current version: 0.9.5 (Timeline in the debugger).** The debugger window gains a Timeline tab: one captured frame drawn dot by dot, with the PPU modes, the STAT line, interrupts and every CPU access to the video hardware and registers placed where it happened (see [Debugger window](#debugger-window)). With the window closed, emulation and speed are unchanged.
 
 Releases are numbered 0.x while features and accuracy are being built. From 0.9 onwards, performance and polish releases are numbered 0.9.1, 0.9.2 and so on until 1.0. Each release is a tagged merge of one pull request. [CHANGELOG.md](CHANGELOG.md) lists every release, and the [Developer's Logbook](docs/developer_logbook.html) explains each one in depth.
 

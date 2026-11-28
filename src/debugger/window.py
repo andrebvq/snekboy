@@ -18,6 +18,7 @@ from src.version import __version__
 from src.debugger.disasm import disassemble, peek
 from src.debugger.io_decode import decode_io
 from src.debugger import video
+from src.debugger.timeline import MODE_NAMES, describe_access
 
 CODE_LINES = 18          # lines in the code panel
 CODE_BEFORE = 5          # of which before the current instruction
@@ -32,8 +33,14 @@ TEXT, DIM, HEAD = (222, 222, 228), (140, 140, 160), (150, 170, 230)
 CURRENT, BREAK, CHANGED = (58, 68, 112), (235, 95, 95), (240, 200, 90)
 BUTTON, ACTIVE, INPUT = (58, 58, 74), (82, 92, 150), (20, 20, 26)
 GREYS = [(255, 255, 255), (170, 170, 170), (85, 85, 85), (0, 0, 0)]
+# Timeline colours: index by PPU mode (0 HBlank, 1 VBlank, 2 OAM search, 3 drawing)
+TL_MODE = {0: 3, 1: 4, 2: 1, 3: 2, -1: 10}
+_TL_BASE = [(40, 40, 48), (70, 120, 210), (235, 150, 60), (70, 110, 90), (90, 70, 130)]
+TL_PALETTE = (_TL_BASE + [tuple(c * 55 // 100 for c in rgb) for rgb in _TL_BASE[1:]]
+              + [(250, 225, 80), (12, 12, 14), (230, 110, 200)])
 HEX_KEYS = {getattr(pygame, f"K_{c}"): c for c in "0123456789abcdef"}
-TAB_KEYS = {pygame.K_F1: "cpu", pygame.K_F2: "memory", pygame.K_F3: "video"}
+TAB_KEYS = {pygame.K_F1: "cpu", pygame.K_F2: "memory", pygame.K_F3: "video", pygame.K_F4: "timeline"}
+LIVE_EVERY = 20         # Live mode captures one frame in this many (about 3 a second)
 REGIONS = [("ROM bank 0", 0x0000), ("ROM bank n", 0x4000), ("VRAM", 0x8000), ("Cart RAM", 0xA000),
            ("WRAM", 0xC000), ("OAM", 0xFE00), ("I/O", 0xFF00), ("HRAM", 0xFF80)]
 
@@ -81,6 +88,12 @@ class DebuggerWindow:
         self.map_choice = "auto"              # "auto" (LCDC), 0x9800 or 0x9C00
         self.tiles = video.TileCache()
         self._video, self._video_age = None, 0
+        # Timeline tab
+        self.timeline = None                  # the last capture (a Timeline)
+        self.live = False                     # capture regularly while running
+        self.list_kind = "events"             # what the list under the diagram shows
+        self.list_top = 0                     # first row shown in that list
+        self._tl_image, self._tl_for = None, None
 
     # --- events ---------------------------------------------------------------
     def owns(self, event) -> bool:
@@ -125,6 +138,9 @@ class DebuggerWindow:
             elif event.key == pygame.K_ESCAPE:
                 self.input = None
             return True                       # typing doesn't press game buttons
+        if t == pygame.KEYDOWN and event.key == pygame.K_c:
+            self.commands.append("capture")
+            return True
         if t == pygame.KEYDOWN and self.tab == "memory":
             rows = {pygame.K_PAGEUP: -HEX_ROWS, pygame.K_PAGEDOWN: HEX_ROWS,
                     pygame.K_UP: -1, pygame.K_DOWN: 1}.get(event.key)
@@ -134,6 +150,8 @@ class DebuggerWindow:
         return False
 
     def _scroll(self, rows):
+        if self.tab == "timeline":
+            self.list_top = max(0, self.list_top + rows)
         if self.tab == "memory":
             self.go_to(self.mem_addr + rows * 16)
 
@@ -232,7 +250,8 @@ class DebuggerWindow:
         # Tabs
         ty = 8 + lh + 16
         x = 10
-        for name, label in (("cpu", "CPU  F1"), ("memory", "Memory  F2"), ("video", "Video  F3")):
+        for name, label in (("cpu", "CPU  F1"), ("memory", "Memory  F2"), ("video", "Video  F3"),
+                            ("timeline", "Timeline  F4")):
             x = self._button(label, x, ty, self._set_tab(name), active=self.tab == name)
         top = ty + lh + 16
 
@@ -533,6 +552,142 @@ class DebuggerWindow:
                     ("1" if f & 0x10 else "0") + ("B" if f & 0x80 else "-")
             colour = BREAK if s["dropped"] else TEXT if s["visible"] else DIM
             self._text(f"{s['index']:2d} {s['x']:4d},{s['y']:4d} ${s['tile']:02X} {flags}", x + 22, y, colour)
+
+    # --- Timeline tab -------------------------------------------------------------
+    def live_due(self, frame):
+        """Whether the emulator should capture this frame for Live mode."""
+        return self.live and self.tab == "timeline" and frame % LIVE_EVERY == 0
+
+    def _timeline_image(self, tl):
+        """The frame diagram: one row of 3 pixels per line, one column per dot
+        (scaled 2x). Two pixel rows show the PPU mode (darker while the CPU is
+        halted), the third the STAT interrupt line (or OAM DMA)."""
+        if self._tl_for is tl:
+            return self._tl_image
+        w, rows = 456, 154 * 3
+        pix = bytearray(w * rows)
+        for ly, dot, mode, stat, halted, dma, lcd in tl.samples:
+            colour = (TL_MODE[mode] + (4 if halted else 0)) if lcd else 10
+            lane = 11 if dma else 9 if stat else colour
+            for line, a, b in ((ly, max(0, dot - 4), dot), (ly - 1, 452 + dot, 456)) if dot < 4 else ((ly, dot - 4, dot),):
+                if 0 <= line < 154 and a < b:
+                    p = line * 3 * w
+                    pix[p + a:p + b] = bytes([colour]) * (b - a)
+                    pix[p + w + a:p + w + b] = bytes([colour]) * (b - a)
+                    pix[p + 2 * w + a:p + 2 * w + b] = bytes([lane]) * (b - a)
+        img = pygame.image.frombytes(bytes(pix), (w, rows), "P")
+        img.set_palette(TL_PALETTE)
+        img = pygame.transform.scale(img, (w * 2, rows))
+        for t, ly, dot, pc, address, value, is_write, blocked in tl.accesses:
+            x, y = dot * 2, ly * 3
+            if blocked:
+                pygame.draw.rect(img, (255, 60, 60), (x - 1, y - 1, 5, 5))
+            else:
+                pygame.draw.rect(img, (120, 230, 255) if is_write else (255, 255, 255), (x, y, 2, 2))
+        for t, ly, dot, text in tl.events:
+            if text.startswith("request"):
+                pygame.draw.rect(img, (255, 230, 0), (dot * 2 - 2, ly * 3 - 1, 5, 4), 1)
+            elif text.startswith("dispatch"):
+                pygame.draw.line(img, (255, 80, 255), (dot * 2, ly * 3 - 2), (dot * 2, ly * 3 + 4), 2)
+        self._tl_image, self._tl_for = img, tl
+        return img
+
+    def _list_rows(self, tl):
+        if self.list_kind == "events":
+            return [f"{ly:3d}:{dot:3d}  {text}" for t, ly, dot, text in tl.events]
+        return [f"{a[1]:3d}:{a[2]:3d}  {describe_access(a)}" for a in tl.accesses]
+
+    def _set_list(self, kind):
+        def set_kind():
+            self.list_kind, self.list_top = kind, 0
+        return set_kind
+
+    def _toggle_live(self):
+        self.live = not self.live
+
+    def _draw_timeline(self, top, paused):
+        lh, cw = self.line_h, self.char_w
+        tl = self.timeline
+        box = pygame.Rect(10, top, SIZE[0] - 20, 462 + 3 * lh + 34)
+        tx, ty = self._panel(box, "TIMELINE   one frame, line by line (rows) and dot by dot (columns)")
+        x = box.right - 10
+        for label, action, active in (("Live", self._toggle_live, self.live),
+                                      ("Capture  C", self._cmd("capture"), False)):
+            x -= self.font.size(label)[0] + 22
+            self._button(label, x, box.y + 3, action, active=active)
+        gx, gy = box.x + 40, ty + lh + 2                   # diagram origin
+        area = pygame.Rect(gx, gy, 912, 462)
+        for dot in (0, 80, 252, 456):
+            self._text(str(dot), gx + 2 * dot - (self.font.size(str(dot))[0] if dot == 456 else 0), ty, DIM)
+        self._text("dot", gx + 2 * 160, ty, DIM)
+        for line in (0, 36, 72, 108, 144, 153):
+            self._text(f"{line:3d}", box.x + 6, gy + 3 * line - 6, DIM)
+        if tl is None:
+            pygame.draw.rect(self.surface, BG, area)
+            self._text("No capture yet. Press C or click Capture to record the next frame;", gx + 20, gy + 200, DIM)
+            self._text("Live captures about 3 frames a second while the game runs.", gx + 20, gy + 200 + lh, DIM)
+        else:
+            self.surface.blit(self._timeline_image(tl), area)
+            pygame.draw.line(self.surface, EDGE, (gx, gy + 144 * 3), (gx + 912, gy + 144 * 3))
+        # Legend
+        ly0 = gy + 462 + 6
+        x = gx
+        for colour, label in ((TL_PALETTE[1], "OAM search"), (TL_PALETTE[2], "drawing"), (TL_PALETTE[3], "HBlank"),
+                              (TL_PALETTE[4], "VBlank"), (TL_PALETTE[9], "STAT line (row base)"),
+                              ((255, 255, 255), "read"), ((120, 230, 255), "write"), ((255, 60, 60), "blocked"),
+                              ((255, 230, 0), "IRQ request"), ((255, 80, 255), "dispatch")):
+            pygame.draw.rect(self.surface, colour, (x, ly0 + 3, 10, 10))
+            self._text(label, x + 14, ly0)
+            x += self.font.size(label)[0] + 26
+        self._text("Darker colours: CPU halted. Positions are exact to the M-cycle (4 dots);"
+                   " dispatches to the instruction.", gx, ly0 + lh + 2, DIM)
+
+        # At the mouse / summary
+        lower = box.bottom + 10
+        left = pygame.Rect(10, lower, 540, SIZE[1] - lower - 10)
+        px, py = self._panel(left, "AT THE MOUSE")
+        lines = []
+        if tl is not None:
+            lines += tl.summary().replace(", drawing", "|drawing").split("|")
+            if not tl.complete:
+                lines.append("(stopped early by a breakpoint)")
+            if area.collidepoint(self.mouse):
+                ly = (self.mouse[1] - gy) // 3
+                dot = (self.mouse[0] - gx) // 2
+                lines.append("")
+                lines.append(f"line {ly}, dot {dot}")
+                info = tl.lines.get(ly)
+                if info:
+                    lines.append(f"drawing {info['length']} dots = 172 + {info['fine']} scroll"
+                                 f" + {info['window']} window + {info['sprites']} sprites")
+                    lines.append(f"sprites on this line: {info['sprites_on_line']}"
+                                 + (" (10 drawn)" if info['sprites_on_line'] > 10 else ""))
+                near = [a for a in tl.accesses if a[1] == ly and abs(a[2] - dot) <= 6]
+                for a in near[:4]:
+                    lines.append(f"{a[1]}:{a[2]}  {describe_access(a)}")
+                for e in [e for e in tl.events if e[1] == ly and abs(e[2] - dot) <= 6][:2]:
+                    lines.append(f"{e[1]}:{e[2]}  {e[3]}")
+            else:
+                lines += ["", "Point at the diagram for the line, the dot,",
+                          "the drawing time of the line and what happened there."]
+        for i, s in enumerate(lines[: (left.bottom - py) // lh]):
+            self._text(s[:64], px, py + i * lh, TEXT)
+
+        right = pygame.Rect(left.right + 10, lower, SIZE[0] - left.right - 20, left.h)
+        rx, ry = self._panel(right, "IN ORDER")
+        bx = right.right - 10
+        for label, kind in (("Accesses", "accesses"), ("Events", "events")):
+            bx -= self.font.size(label)[0] + 22
+            self._button(label, bx, right.y + 3, self._set_list(kind), active=self.list_kind == kind)
+        if tl is not None:
+            rows = self._list_rows(tl)
+            n = (right.bottom - ry - 4) // lh
+            self.list_top = min(self.list_top, max(0, len(rows) - n))
+            for i, s in enumerate(rows[self.list_top:self.list_top + n]):
+                self._text(s[:52], rx, ry + i * lh)
+            if len(rows) > n:
+                self._text(f"{self.list_top + 1}-{min(len(rows), self.list_top + n)} of {len(rows)} (wheel)",
+                           right.x + 8 + self.font.size("IN ORDER")[0] + 12, right.y + 6, DIM)
 
     def _map_choice(self, choice):
         def set_choice():
