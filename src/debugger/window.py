@@ -37,6 +37,20 @@ TAB_KEYS = {pygame.K_F1: "cpu", pygame.K_F2: "memory", pygame.K_F3: "video"}
 REGIONS = [("ROM bank 0", 0x0000), ("ROM bank n", 0x4000), ("VRAM", 0x8000), ("Cart RAM", 0xA000),
            ("WRAM", 0xC000), ("OAM", 0xFE00), ("I/O", 0xFF00), ("HRAM", 0xFF80)]
 
+# The pygame object for the game window. Window.from_display_module() stores a
+# pointer to the object it returns inside the SDL window, and every later event
+# from that window reads it. If the object were freed, those reads would hit
+# freed memory and crash the process (segmentation fault), so it is created
+# once and kept for the life of the process.
+_game_window = None
+
+
+def game_window():
+    global _game_window
+    if _game_window is None:
+        _game_window = Window.from_display_module()
+    return _game_window
+
 
 class DebuggerWindow:
     def __init__(self, cpu, recorder, display=None):
@@ -45,7 +59,7 @@ class DebuggerWindow:
         self.tab = "cpu"
         self.window = Window(f"SnekBoy v{__version__} debugger", size=SIZE)
         try:                                  # beside the game window
-            game = Window.from_display_module()
+            game = game_window()
             self.window.position = (game.position[0] + game.size[0] + 12, game.position[1])
         except Exception:
             pass

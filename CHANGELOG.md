@@ -22,6 +22,11 @@ The debugger window gets tabs: CPU (F1, as in 0.9.3), Memory (F2) and Video (F3)
   the palettes, and the 40 sprites, marking those off screen or dropped by
   the 10-per-line limit. Pointing at a tile or the map shows its address.
 
+Fix: with the debugger open, the emulator could crash with a segmentation
+fault (also in 0.9.3). pygame keeps a pointer to the game window's Python
+object inside SDL; the debugger let that object be freed, so later events
+from the game window read freed memory. The object is now kept.
+
 No change in behaviour or speed with the window closed: every executed
 instruction of 12 games matches v0.9.3; test results unchanged.
 

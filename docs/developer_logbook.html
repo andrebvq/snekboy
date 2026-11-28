@@ -689,6 +689,11 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
     <dt>Problem</dt><dd>Drawing the tiles and the 256×256 map means decoding up to 65,536 pixels from bit planes, too slow to repeat every frame in Python.</dd>
     <dt>Solution</dt><dd>Each tile is decoded once and kept until its 16 bytes change; the map is assembled from those decoded rows. The images are rebuilt three times less often than the rest of the window while the game runs, and on every redraw when paused. The decoder uses the PPU's own row table.</dd>
   </dl></div>
+  <div class="fix"><h3>A crash only under real play</h3><dl>
+    <dt>Problem</dt><dd>In testing, the emulator sometimes died with a segmentation fault while a game was played with the debugger open; 0.9.3 had the same crash. Python code cannot cause that by itself, so the cause had to be in native code.</dd>
+    <dt>Diagnosis</dt><dd>The debugger asked pygame for an object representing the game window, only to read its position, and then let it go. pygame stores a pointer to that object inside the SDL window and reads it for every later event from that window. After the object was freed, events carried garbage (the game window was reported as a number), and sometimes the read crashed. A test script that creates and drops the object crashed at once; keeping it ran clean.</dd>
+    <dt>Solution</dt><dd>The object is created once and kept for the life of the process. A stress test with real keyboard input, playing while opening, closing and switching tabs, crashed the old code in one of two runs (exit code 139) and passed three of three with the fix.</dd>
+  </dl></div>
   <div class="note"><h4>Game Boy note: tiles, maps and sprites</h4><p>The Game Boy draws no pixels directly. VRAM holds 384 tiles of 8×8 pixels, 16 bytes each: every row is two bytes, one for each bit of the 2-bit colour number. Two 32×32 maps (9800 and 9C00) list which tile goes where in a 256×256 background; LCDC picks the map, and whether tile numbers count from 8000 (0 to 255) or around 9000 (−128 to 127). The screen shows a 160×144 window into that background at SCX, SCY. Sprites are 40 four-byte entries in OAM (Y, X, tile, flags); the PPU takes at most 10 per line, the first 10 in OAM order. Colour numbers become shades only through a palette: BGP for the background, OBP0 or OBP1 for sprites, where colour 0 is transparent.</p></div>
   <h2>Verification</h2>
   <ul>
@@ -696,6 +701,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
     <li>The background map, cut at SCX and SCY, equals the PPU's own background on random video memory, for both maps and both tile addressing modes; each sprite image, with every flip and both sizes, equals the PPU's drawing of it.</li>
     <li>The memory view equals the CPU's reads for all 65,536 addresses, with a bank switched and cartridge RAM enabled.</li>
     <li>Write breakpoints stop in the state plain stepping reaches right after the writing instruction; reads never stop; the wrapper is removed when not needed and keeps the tracer's wrapper underneath.</li>
+    <li>A stress test with real keyboard input (playing while opening, closing and switching tabs) runs clean; it crashed the 0.9.3 window code.</li>
     <li>Seven planted bugs, among them signed tile addressing off by one, swapped flip bits and a stop in the middle of an instruction, each made a test fail.</li>
   </ul>
   <div class="take"><h3>Takeaway</h3><p>A write breakpoint answers "who changes this, and when", which reading code rarely answers quickly. On the Game Boy, where effects depend on the line being drawn, the line number at each stop is often the whole explanation.</p></div>

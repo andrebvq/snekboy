@@ -465,4 +465,11 @@ def test_memory_and_video_tabs(monkeypatch):
     win.update(True, 1, 0.0)
     rec.detach()
     win.close()
+    # The game window's pygame object must stay alive after the debugger closes:
+    # SDL keeps a pointer to it, and a freed one crashed the emulator (0.9.3).
+    import gc
+    from src.debugger import window as window_module
+    kept = window_module._game_window
+    gc.collect()
+    assert kept is not None and window_module.game_window() is kept
     pygame.quit()
