@@ -541,6 +541,10 @@ class CPU(InstructionImplementations):
         deadline, whichever comes first. While DMA, a serial transfer or a
         TIMA reload is in progress, or an interrupt is already pending, it
         stays at 1."""
+        d = self.memory._data
+        if (self.memory._dma_busy or self._serial_bits or self._timer_overflow_cycles
+                or self._tima_reloaded or d[0xFFFF] & d[0xFF0F] & 0x1F):
+            return 1                                          # (cheap exits first)
         m = (deadline - self.total_cycles + 3) >> 2          # M-cycles left to the deadline
         m = min(m, (self._poll_horizon(wake=True) + 3) >> 2)
         return m if m > 1 else 1
@@ -752,16 +756,31 @@ class CPU(InstructionImplementations):
             return 0                    # an LCD switch is still to be processed
         if dots is not None:
             sources = d[0xFF41] & 0x78 if enabled & 0x02 else 0
-            if sources == 0x40:         # only LY=LYC: the line rises where LY becomes LYC
-                lyc = d[0xFF45]
-                if lyc <= 153:
-                    # LY becomes LYC as that line starts; LY becomes 0 at line 153, dot 4
-                    at = 153 * 456 + 4 if lyc == 0 else lyc * 456
-                    horizon = (at - ppu.ly * 456 - ppu.cycle_counter) % (154 * 456)
-                    if horizon == 0:
-                        return 0
+            if sources & 0x30:
+                horizon = dots          # OAM or VBlank source: every event counts
             elif sources:
-                horizon = dots          # a mode source is on: every event counts
+                # The STAT line can only rise where a source turns on
+                ly, dot = ppu.ly, ppu.cycle_counter
+                if sources & 0x40:      # LY=LYC: as line LYC starts (153, dot 4 for LYC 0)
+                    lyc = d[0xFF45]
+                    if lyc <= 153:
+                        at = 153 * 456 + 4 if lyc == 0 else lyc * 456
+                        horizon = (at - ly * 456 - dot) % (154 * 456)
+                        if horizon == 0:
+                            return 0
+                if sources & 0x08:      # HBlank: where drawing ends on a visible line
+                    phase = ppu._phase
+                    if phase == ppu.MODE_PIXEL_TRANSFER:
+                        to_hblank = ppu._mode3_end - dot
+                    elif phase == ppu.MODE_OAM_SEARCH:
+                        to_hblank = 252 - dot   # drawing ends at dot 252 at the earliest
+                    elif ly < 143:
+                        to_hblank = 456 - dot + 252
+                    else:
+                        to_hblank = (153 - ly) * 456 + 456 - dot + 252
+                    if to_hblank <= 0:
+                        return 0
+                    horizon = min(horizon, to_hblank)
             if enabled & 0x01:
                 ly = ppu.ly
                 to_vblank = (143 - ly) * 456 + 456 - ppu.cycle_counter

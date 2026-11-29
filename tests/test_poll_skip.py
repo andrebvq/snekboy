@@ -23,7 +23,9 @@ FLAG = {"ldh": (0xE0, 0x80), "ld_wram": (0xEA, 0x00, 0xC1), "bits": (0xE0, 0x80)
 SET_VALUE = {"ldh": 1, "ld_wram": 1, "bits": 0x40}            # what a handler stores to end the loop
 
 
-def _program(seed):
+def _program(seed, halting=False):
+    """halting: IE always has STAT, STAT sources weighted towards HBlank and
+    LY=LYC, and half the time a HALT before each poll pass."""
     rng = random.Random(seed)
     kind = rng.choice(sorted(LOOPS))
     rom = bytearray(0x8000)
@@ -41,10 +43,18 @@ def _program(seed):
             0xF1, 0xD9,                                 # POP AF; RETI
         ])
         rom[a:a + len(code)] = code
+    if halting:
+        ie = rng.choice([0x02, 0x03, 0x07, 0x1F, 0x06])
+        stat = rng.choice([0x08, 0x48, 0x40, 0x08, 0x48, 0x00])
+        lyc = rng.choice([0, 1, 60, 143, 144, 153, rng.randrange(154)])
+    else:
+        ie = rng.randrange(0x20) | rng.choice([0, 0x01, 0x02, 0x04, 0x07])
+        stat = rng.choice([0x00, 0x08, 0x10, 0x20, 0x40, 0x48, 0x78])
+        lyc = rng.choice([0, 1, 153, 200, rng.randrange(154)])
     setup = [
-        0x3E, rng.randrange(0x20) | rng.choice([0, 0x01, 0x02, 0x04, 0x07]), 0xE0, 0xFF,   # IE
-        0x3E, rng.choice([0x00, 0x08, 0x10, 0x20, 0x40, 0x48, 0x78]), 0xE0, 0x41,          # STAT sources
-        0x3E, rng.choice([0, 1, 153, 200, rng.randrange(154)]), 0xE0, 0x45,               # LYC
+        0x3E, ie, 0xE0, 0xFF,                                                              # IE
+        0x3E, stat, 0xE0, 0x41,                                                            # STAT sources
+        0x3E, lyc, 0xE0, 0x45,                                                             # LYC
         0x3E, rng.choice([0, 4, 5, 6, 7]), 0xE0, 0x07,                                     # TAC
         0x3E, rng.randrange(256), 0xE0, 0x06,                                              # TMA
         0xAF, 0xE0, 0x0F,                                                                  # IF = 0
@@ -53,6 +63,10 @@ def _program(seed):
     ]
     rom[0x150:0x150 + len(setup)] = bytes(setup)
     loop = LOOPS[kind]
+    if halting and rng.random() < 0.5:
+        # HALT first; the loop's branches back to the start now land on it
+        loop = [0x76] + [b - 1 if i > 0 and loop[i - 1] in (0x20, 0x28) else b
+                         for i, b in enumerate(loop)]
     after = [0xAF, *FLAG[kind],                          # XOR A; clear the flag
              0xFA, 0x00, 0xC0, 0x3C, 0xEA, 0x00, 0xC0,   # count the exit in C000
              0xC3, 0x00, 0x02]                           # JP $0200
@@ -150,3 +164,79 @@ def test_debugger_hook_disables_the_skip():
     cpu._on_instruction = lambda: None
     cpu.run_until_cycle(3 * FRAME)
     assert not calls
+
+
+# --- the interrupt horizon against a conservative one ------------------------------
+
+def _conservative_horizon(cpu):
+    """0.9.5's limit: the next PPU event or TIMA overflow, whatever it requests."""
+    def horizon(wake=False):
+        d = cpu.memory._data
+        if (cpu.memory._dma_busy or cpu._serial_bits or cpu._timer_overflow_cycles
+                or cpu._tima_reloaded or d[0xFFFF] & d[0xFF0F] & 0x1F):
+            return 0
+        h = 1 << 30
+        dots = cpu.ppu.dots_to_next_event()
+        if dots is not None:
+            h = dots
+        tac = d[0xFF07]
+        if tac & 0x04:
+            shift = (10, 4, 6, 8)[tac & 0x03]
+            c = cpu._system_counter
+            overflow_at = ((c >> shift) + 256 - d[0xFF05]) << shift
+            h = min(h, max(0, (((overflow_at - c + 3) >> 2) << 2) - 4))
+        return h
+    return horizon
+
+
+@pytest.mark.parametrize("seed", range(80))
+def test_horizon_matches_a_conservative_one(seed):
+    a, _, rng = _program(seed, halting=True)
+    b, _, _ = _program(seed, halting=True)
+    b._poll_horizon = _conservative_horizon(b)
+    end = 0
+    for _ in range(20):
+        end += rng.choice([1, 456, 1234, FRAME, 2 * FRAME + 7])
+        a.run_until_cycle(end)
+        b.run_until_cycle(end)
+        assert _state(a) == _state(b), (seed, end)
+
+
+@pytest.mark.parametrize("seed", range(120))
+def test_horizon_is_never_past_a_request(seed):
+    """Advance only the hardware, M-cycle by M-cycle, to the first request of
+    an enabled interrupt: the horizon must not lie beyond it. With only the
+    LY=LYC source (and no VBlank or timer) it must be exactly there."""
+    cpu, _, rng = _program(seed, halting=True)
+    cpu.run_until_cycle(rng.randrange(2 * FRAME, 4 * FRAME))
+    d = cpu.memory._data
+    d[0xFF0F] = 0
+    d[0xFF45] = rng.choice([0, 1, 2, 77, 143, 144, 152, 153])
+    only_lyc = seed % 3 == 0
+    if only_lyc:                        # make the exact case: STAT with only LY=LYC, no timer
+        d[0xFF07], d[0xFFFF] = 0, 0x02
+        d[0xFF41] = (d[0xFF41] & 0x87) | 0x40
+    checked = False
+    for wake in (True, False):
+        h = cpu._poll_horizon(wake=wake)
+        if h == 0 or h >= 1 << 29:
+            continue
+        enabled = d[0xFFFF] & 0x1F if (cpu.ime or wake) else 0
+        t = 0
+        saved = (bytes(d), cpu._system_counter, cpu._timer_overflow_cycles, cpu._tima_reloaded,
+                 cpu.ppu.__dict__.copy())
+        while not d[0xFF0F] & enabled and t < h + 8:
+            cpu._advance(4)
+            t += 4
+        requested = d[0xFF0F] & enabled
+        assert t >= h or not requested, (seed, wake, t, h)
+        # Exact when the LY=LYC line is the only limit (the running timer limits it too)
+        exact = (enabled & 0x02 and d[0xFF41] & 0x78 == 0x40 and not enabled & 0x05
+                 and not saved[0][0xFF07] & 0x04)
+        if exact and d[0xFF45] <= 153:
+            assert requested and t - h < 4, (seed, wake, t, h)
+            checked = True
+        d[:] = saved[0]
+        cpu._system_counter, cpu._timer_overflow_cycles, cpu._tima_reloaded = saved[1:4]
+        cpu.ppu.__dict__.update(saved[4])
+    assert checked or not only_lyc or d[0xFF45] > 153
