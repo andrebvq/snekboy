@@ -8,6 +8,40 @@ fix is correct.
 Test counts: Blargg = 33 non-sound ROMs, mooneye = 111 ROMs, unit tests = pytest.
 Speed is uncapped frames per second on Python 3.10; 60 is full speed.
 
+## 0.9.6 — Speed in gameplay
+
+Uncapped gameplay speed (frames 700-1200, no frame pacing, no window) on Python 3.10, 0.9.5 → 0.9.6.
+In the window, games above about 62 fps play at the paced rate:
+
+| Game | 0.9.5 | 0.9.6 |
+|---|---|---|
+| Tetris | 54-55 | 132-133 |
+| Kirby's Dream Land | 49-51 | 88-91 |
+| Dr. Mario | 111-112 | 174-176 |
+| Final Fantasy Legend | 121-122 | 185-190 |
+| Super Mario Land | 89-91 | 122-126 |
+| Super Mario Land 2 | 83-87 | 108-113 |
+| Wario Land II | 57-58 | 70 |
+| Alleyway | 55 | 66-68 |
+| Zelda: Link's Awakening DX | 63-64 | 75 |
+| Pokémon Red | 52 | 60 |
+| Pokémon Gold | 52-55 | 58-63 |
+
+On Python 3.11 every game runs at 98 fps or more.
+
+- Polling loops: many games wait for the next frame in a loop that re-reads
+  a flag in RAM until the VBlank handler sets it (77% of the instructions
+  Tetris executes in play). Once such a loop repeats with identical
+  registers, its passes are skipped up to the next point where an interrupt
+  the CPU would dispatch could be requested; the timer and PPU catch up in
+  one batch.
+- HALT skip-ahead stops only at events that could wake the CPU, instead of
+  at every PPU event.
+- Lines are built as bytes and coloured with `bytes.translate`.
+
+No change in behaviour: every executed instruction of 12 games, their states
+and screens, and all test ROM results match v0.9.5.
+
 ## 0.9.5 — Timeline in the debugger
 
 A fourth debugger tab, Timeline (F4): one captured frame drawn line by line
