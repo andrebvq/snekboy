@@ -46,6 +46,36 @@ def palette_table(value: int) -> bytes:
     return table
 
 
+# --- the DMG OAM corruption bug ----------------------------------------------
+# OAM is 20 rows of 8 bytes. During mode 2 the PPU reads one row per M-cycle.
+# A CPU access to FE00-FEFF, or a 16-bit increment/decrement of a register
+# holding such an address, in the same M-cycle garbles the row being read.
+# The formulas are bitwise, so they apply to each byte of a 16-bit word alike.
+# Source: Pan Docs, "OAM Corruption Bug".
+OAM_WRITE, OAM_READ, OAM_READ_INC = 0, 1, 2
+
+
+def corrupt_oam(d, row, kind):
+    """Apply one corruption of the given kind to OAM row `row` in memory d."""
+    if row == 0:
+        return                      # the row of objects 0 and 1 is never affected
+    base = 0xFE00 + row * 8
+    if kind == OAM_READ_INC:
+        if 4 <= row < 19:
+            prev, two = base - 8, base - 16
+            for j in (0, 1):
+                a, b, c, e = d[two + j], d[prev + j], d[base + j], d[prev + 4 + j]
+                d[prev + j] = (b & (a | c | e)) | (a & c & e)
+            d[base:base + 8] = d[prev:prev + 8]
+            d[two:two + 8] = d[prev:prev + 8]
+        kind = OAM_READ
+    prev = base - 8
+    for j in (0, 1):
+        a, b, c = d[base + j], d[prev + j], d[prev + 4 + j]
+        d[base + j] = (((a ^ c) & (b ^ c)) ^ c) if kind == OAM_WRITE else (b | (a & c))
+    d[base + 2:base + 8] = d[prev + 2:prev + 8]
+
+
 class PPU:
     """Game Boy Picture Processing Unit"""
 
@@ -276,6 +306,16 @@ class PPU:
                 if dot < 456:
                     return
                 self._next_line()
+
+    def oam_scan_row(self):
+        """The OAM row the PPU reads in the M-cycle starting now, or None
+        outside mode 2 (and on the first line after the LCD is switched on,
+        which has no OAM scan)."""
+        if self._lcd_on and self._phase == self.MODE_OAM_SEARCH and not self._first_line:
+            row = (self.cycle_counter >> 2) + 1
+            if row < 20:
+                return row
+        return None
 
     def dots_to_next_event(self):
         """T-cycles until step() next changes the mode, LY or the STAT/VBlank

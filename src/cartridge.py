@@ -77,8 +77,26 @@ class Cartridge:
         self.ram[:len(data)] = data[:len(self.ram)]
 
 
+NINTENDO_LOGO = slice(0x0104, 0x0134)
+
+
+def is_mbc1_multicart(rom):
+    """A 1 MB MBC1 ROM whose bank 0x10 starts with another game's header
+    (the Nintendo logo at 0x104, as in bank 0)."""
+    if len(rom) != 0x100000:
+        return False
+    logo = rom[NINTENDO_LOGO]
+    return rom[0x40000 + 0x0104:0x40000 + 0x0134] == logo
+
+
 class MBC1(Cartridge):
-    """Up to 2 MB ROM / 32 KB RAM."""
+    """Up to 2 MB ROM / 32 KB RAM.
+
+    Multicart (MBC1M): 1 MB compilation cartridges wire the 2-bit register
+    to ROM bank bits 4-5 instead of 5-6 and leave bit 4 of the 5-bit
+    register unconnected, so each game sees a 256 KB cartridge of 16 banks.
+    They are recognised by the Nintendo logo of a second game's header at
+    the start of bank 0x10."""
 
     name = "MBC1"
 
@@ -87,6 +105,9 @@ class MBC1(Cartridge):
         self.bank1 = 1      # 5 bits, 0x2000-0x3FFF
         self.bank2 = 0      # 2 bits, 0x4000-0x5FFF (upper ROM bits or RAM bank)
         self.mode = 0       # 0x6000-0x7FFF
+        self.multicart = is_mbc1_multicart(rom)
+        if self.multicart:
+            self.name = "MBC1 multicart"
 
     def write_rom(self, address, value):
         if address < 0x2000:
@@ -103,8 +124,12 @@ class MBC1(Cartridge):
     def _update_banks(self):
         mask = self.rom_banks - 1
         old = (self.bank0, self.bankn)
-        self.bank0 = ((self.bank2 << 5) if self.mode else 0) & mask
-        self.bankn = ((self.bank2 << 5) | self.bank1) & mask
+        if self.multicart:
+            high, low = self.bank2 << 4, self.bank1 & 0x0F
+        else:
+            high, low = self.bank2 << 5, self.bank1
+        self.bank0 = (high if self.mode else 0) & mask
+        self.bankn = (high | low) & mask
         return (self.bank0, self.bankn) != old
 
     def _ram_offset(self, address):

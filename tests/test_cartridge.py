@@ -131,3 +131,51 @@ def test_battery_ram_round_trip(tmp_path):
     mem2.cartridge.load(path)
     mem2.write_byte(0x0000, 0x0A)
     assert mem2.read_byte(0xA123) == 0x5A
+
+
+# --- MBC1 multicart (MBC1M): Pan Docs "MBC1", 1 MiB multi-game compilation carts ---
+
+LOGO = bytes(range(0x30, 0x60))             # any 48 bytes: only equality with bank 0 matters
+
+
+def _multicart(logo_in_bank_10=True, banks=64):
+    rom = bytearray(_rom(0x01, banks))
+    rom[0x104:0x134] = LOGO
+    if logo_in_bank_10:
+        rom[0x40000 + 0x104:0x40000 + 0x134] = LOGO
+    return bytes(rom)
+
+
+def _bank_at_0000(mem):
+    return mem.read_byte(0x0000) | (mem.read_byte(0x0001) << 8)
+
+
+def test_multicart_detected_by_second_header():
+    assert make_cartridge(_multicart()).name == "MBC1 multicart"
+    assert make_cartridge(_multicart(logo_in_bank_10=False)).name == "MBC1"
+    assert make_cartridge(_multicart(banks=128)).name == "MBC1"       # only 1 MB carts
+    partial = bytearray(_multicart())
+    partial[0x40000 + 0x133] ^= 0xFF                                 # last logo byte differs
+    assert make_cartridge(bytes(partial)).name == "MBC1"
+
+
+def test_multicart_banking():
+    """The 2-bit register selects bits 4-5, bit 4 of the 5-bit register is
+    ignored, and bank 0 of a game still maps to its bank 1 at 4000."""
+    for bank2 in range(4):
+        for bank1 in range(32):
+            for mode in (0, 1):
+                mem = _mem(_multicart())
+                mem.write_byte(0x6000, mode)
+                mem.write_byte(0x4000, bank2)
+                mem.write_byte(0x2000, bank1)
+                low = (bank1 & 0x0F) if bank1 else 1           # 00 -> 01 uses all 5 bits
+                assert _bank_at_4000(mem) == (bank2 << 4) | low, (bank2, bank1, mode)
+                assert _bank_at_0000(mem) == ((bank2 << 4) if mode else 0), (bank2, bank1, mode)
+
+
+def test_ordinary_1mb_mbc1_unchanged():
+    mem = _mem(_multicart(logo_in_bank_10=False))
+    mem.write_byte(0x4000, 1)
+    mem.write_byte(0x2000, 0x13)
+    assert _bank_at_4000(mem) == 0x33
