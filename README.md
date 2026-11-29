@@ -15,9 +15,9 @@ The project is a learning exercise in hardware emulation: it aims to be correct 
 | CPU | All 245 defined opcodes and 256 CB opcodes; HALT bug, EI delay and interrupt dispatch as on hardware; the 11 undefined opcodes lock the CPU |
 | Timing | Each memory access happens on its own M-cycle; the timer, PPU and DMA catch up before any access that can observe them |
 | Graphics | Background, window and sprites; pixel-exact on dmg-acid2; mode-3 length varies with scroll, window and sprites |
-| Cartridges | ROM only, MBC1, MBC2, MBC3 (with real-time clock), MBC5; battery saves |
-| Other hardware | Timer with all edge cases tested by mooneye; OAM DMA; serial port timing (no link partner); joypad |
-| Not implemented | Audio (APU), the DMG OAM corruption bug, MBC1 multicart, Game Boy Color |
+| Cartridges | ROM only, MBC1 (including 1 MB multicarts), MBC2, MBC3 (with real-time clock), MBC5; battery saves |
+| Other hardware | Timer with all edge cases tested by mooneye; OAM DMA; the DMG OAM corruption bug; serial port timing (no link partner); joypad |
+| Not implemented | Audio (APU), Game Boy Color |
 | Debugger | Optional window (`D` key): live disassembly, registers, stack, decoded I/O registers; memory view; tiles, background map and sprites; pause, single-step, code and write breakpoints |
 | Speed | Uncapped, 9 of the 11 commercial games tested emulate faster than the hardware in gameplay on Python 3.10, the other two at about full speed; on Python 3.11 all 11 have room to spare. The window is paced to the hardware's 59.73 fps |
 
@@ -87,10 +87,10 @@ The window loop asks the CPU to run 70,224 T-cycles, one frame, with `cpu.run_un
 | Blargg `cpu_instrs` (combined and 11 singles) | 12 / 12 | — |
 | Blargg `instr_timing`, `mem_timing`, `mem_timing-2`, `halt_bug` | 9 / 9 | — |
 | Blargg `interrupt_time` | 0 / 1 | Needs Game Boy Color double speed |
-| Blargg `oam_bug` | 3 / 9 | The DMG OAM corruption bug is not emulated |
-| mooneye-test-suite (DMG-relevant set) | 93 / 111 | Every failure targets another model (DMG0, MGB, SGB, CGB, AGB) or the MBC1 multicart |
+| Blargg `oam_bug` | 8 / 9 | `7-timing_effect` alone is too slow to finish (over 40 billion cycles); the combined ROM, which includes it, passes |
+| mooneye-test-suite (DMG-relevant set) | 94 / 111 | Every failure targets another model (DMG0, MGB, SGB, CGB, AGB) |
 | dmg-acid2 | exact | 0 wrong pixels against the reference image |
-| Unit tests (pytest) | 432 / 432 | — |
+| Unit tests (pytest) | 508 / 508 | — |
 
 Blargg's sound tests are excluded, since there is no APU. The mooneye ROMs are not included in this repository.
 
@@ -109,7 +109,7 @@ Python 3.11 runs SnekBoy 1.5-1.8× faster than 3.10 and is recommended. Games th
 
 ```bash
 pip install pytest
-python -m pytest tests            # 432 unit tests, about two minutes
+python -m pytest tests            # 508 unit tests, about two minutes
 python tests/run_all_test_roms.py # Blargg ROMs from test_roms/, reported through the serial port
 ```
 
@@ -151,7 +151,7 @@ A code breakpoint stops the game just before that instruction runs; a write brea
 
 | Document | Contents |
 |---|---|
-| [Developer's Logbook](docs/developer_logbook.html) | Every release from 0.1 to 0.9.7: the state of the emulator, the problems and their diagnosis, each fix with the hardware behaviour behind it, and how it was verified. Open it in a browser. |
+| [Developer's Logbook](docs/developer_logbook.html) | Every release from 0.1 to 0.9.8: the state of the emulator, the problems and their diagnosis, each fix with the hardware behaviour behind it, and how it was verified. Open it in a browser. |
 | [docs/architecture.md](docs/architecture.md) | How the emulator is built: components, timing model, frame loop, optimisations |
 | [docs/gameboy_reference.md](docs/gameboy_reference.md) | Compact Game Boy hardware reference: memory map, registers, timings |
 | [docs/opcode_reference.md](docs/opcode_reference.md) | Instruction groups with cycles and flag effects |
@@ -161,7 +161,7 @@ A code breakpoint stops the game just before that instruction runs; a write brea
 
 ## Versioning
 
-**Current version: 0.9.7 (Frame pacing).** The window now runs at the Game Boy's own 59.73 frames per second. Until 0.9.6 it ran at about 62, 4% fast, because pygame's frame limiter waits whole milliseconds. Emulation itself is unchanged.
+**Current version: 0.9.8 (Remaining DMG hardware).** The DMG OAM corruption bug is emulated: 16-bit increments and OAM accesses during the PPU's OAM scan garble the row being read, as on the hardware (Blargg `oam_bug` 8 / 9, the ninth too slow to finish alone but passing inside the combined ROM). 1 MB MBC1 multicart compilations now run. Games tested are unaffected.
 
 Releases are numbered 0.x while features and accuracy are being built. From 0.9 onwards, performance and polish releases are numbered 0.9.1, 0.9.2 and so on until 1.0. Each release is a tagged merge of one pull request. [CHANGELOG.md](CHANGELOG.md) lists every release, and the [Developer's Logbook](docs/developer_logbook.html) explains each one in depth.
 

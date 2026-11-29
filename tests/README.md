@@ -4,7 +4,7 @@
 
 ```bash
 pip install pytest
-python -m pytest tests                 # all 432 unit tests, about two minutes
+python -m pytest tests                 # all 508 unit tests, about two minutes
 python -m pytest tests/test_ppu.py -q  # one file
 python tests/run_all_test_roms.py      # Blargg ROMs from test_roms/
 ```
@@ -27,7 +27,8 @@ python tests/run_all_test_roms.py      # Blargg ROMs from test_roms/
 | `test_ppu.py` | 17 | Tile addressing, window, sprite priority, LCD off/on, STAT line, mode-3 length, line 153 |
 | `test_memory.py` | 4 | Basic reads and writes |
 | `test_memory_map.py` | 6 | Read-only ROM, echo RAM, unusable area, unused I/O bits, FF50, post-boot values |
-| `test_cartridge.py` | 10 | MBC1/2/3/5 banking, RAM enable, MBC3 clock, saves |
+| `test_cartridge.py` | 13 | MBC1/2/3/5 banking, RAM enable, MBC3 clock, saves; MBC1 multicart detection and banking |
+| `test_oam_bug.py` | 73 | OAM corruption bug: the formulas against a word-level reference written from Pan Docs on random OAM; the row read in each M-cycle of mode 2; which corruptions 28 instructions and the interrupt dispatch trigger, and in which M-cycles; nothing outside mode 2 |
 | `test_debugger.py` | 33 | Disassembler against the opcode tables; breakpoints and write breakpoints stop in the exact state plain stepping reaches; resuming, single steps and line steps; an open debugger doesn't change emulation; the background map and sprite images against the PPU's own drawing; the memory view against the CPU's reads; the window's tabs, clicks, typing and close (headless) |
 | `test_timeline.py` | 16 | A captured frame leaves the machine exactly as a plain run does, and existing wrappers are put back; the PPU modes of every line and the drawing lengths against the PPU's own; I/O reads at the same line and dot as in a plain run; blocked VRAM reads; the STAT interrupt and LY=LYC at the LYC line; the Timeline tab (headless) |
 | `test_display.py` | 2 | Palette shades and palette switching |

@@ -71,7 +71,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .line-h{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px 18px;align-items:baseline;margin-bottom:14px}
 .line-h b{font-size:16px}
 .line-h span{font-size:13px;color:var(--mute)}
-.rl{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:4px;position:relative}
+.rl{display:grid;grid-template-columns:repeat(17,minmax(0,1fr));gap:4px;position:relative}
 .rl a{display:grid;grid-template-rows:auto auto 92px 92px;gap:6px;text-decoration:none;color:var(--ink);text-align:center;font-size:13px;padding:4px 2px;border-radius:5px}
 .rl a:hover{background:var(--bg)}
 .rl .dot{width:18px;height:18px;border-radius:50%;margin:0 auto;border:4px solid var(--ink);background:var(--bg);position:relative;z-index:1}
@@ -128,6 +128,8 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
     <li class="grp">Performance</li>
     <li><a href="#v0-9-6"><b>0.9.6</b><span>Speed</span></a></li>
     <li><a href="#v0-9-7"><b>0.9.7</b><span>Frame pacing</span></a></li>
+    <li class="grp">Accuracy</li>
+    <li><a href="#v0-9-8"><b>0.9.8</b><span>DMG hardware</span></a></li>
     <li class="grp">Reference</li>
     <li><a class="t" href="#speed"><b>—</b><span>Speed, all releases</span></a></li>
     <li><a class="t" href="#method"><b>—</b><span>Verification method</span></a></li>
@@ -140,14 +142,14 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 <article id="overview">
   <p class="ver">Overview</p>
   <h1>From a crashing Tetris to every DMG acceptance test</h1>
-  <p class="lede">SnekBoy 0.1 ran its CPU tests but crashed Tetris, had no cartridge mappers and ran at about a tenth of full speed. Fifteen releases later, it passes all 93 DMG-relevant mooneye tests and dmg-acid2, plays every game tested, emulates 9 of 11 faster than full speed in pure Python on 3.10 and all of them on 3.11, and has a debugger that shows the game's code, data and timing as it runs.</p>
+  <p class="lede">SnekBoy 0.1 ran its CPU tests but crashed Tetris, had no cartridge mappers and ran at about a tenth of full speed. Sixteen releases later, it passes every mooneye test that applies to the DMG (94), every non-sound Blargg test except one that needs Game Boy Color double speed, and dmg-acid2, plays every game tested, emulates 9 of 11 faster than full speed in pure Python on 3.10 and all of them on 3.11, and has a debugger that shows the game's code, data and timing as it runs.</p>
   <p>This logbook records each release: the state of the emulator at the time, what was wrong, how each problem was diagnosed, why the fix matches the hardware, and how the result was verified. It is written for readers who want to learn how the Game Boy works, and how an emulator is checked, from the problems this one actually had.</p>
 
   <div class="line" aria-label="Release line">
     <div class="line-h"><b>The release line</b><span>Select a release to open its entry</span></div>
     <div class="rl" id="rl"></div>
     <div class="rl-key">
-      <span><span class="sw" style="background:var(--green)"></span></span><span>mooneye tests passed, of 111 (all 93 DMG-relevant tests pass from 0.7)</span>
+      <span><span class="sw" style="background:var(--green)"></span></span><span>mooneye tests passed, of 111 (all 93 DMG-relevant tests pass from 0.7; the MBC1 multicart test from 0.9.8)</span>
       <span><span class="sw" style="background:var(--navy)"></span></span><span>Tetris, frames per second over the first 360 frames, uncapped (60 = full speed); blank where not measured</span>
     </div>
   </div>
@@ -875,6 +877,62 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
   <div class="take"><h3>Takeaway</h3><p>Check what a library call actually does with its argument. <code>tick(60)</code> reads as "60 frames per second" and is 62.5. A rate is kept exactly by counting deadlines from deadlines, never from when a wait happened to end.</p></div>
 </article>
 
+<!-- ============================================================ 0.9.8 -->
+<article id="v0-9-8">
+  <p class="ver">0.9.8 · PR #19 · Remaining DMG hardware</p>
+  <h1>The OAM corruption bug, and multicarts</h1>
+  <p class="lede">Two DMG behaviours were still missing: a hardware bug that garbles sprite memory when the CPU touches it at the wrong moment, and the wiring of 1 MB compilation cartridges. Both now match the test ROMs, and no game tested changed.</p>
+  <div class="figs">
+    <div class="fig-n"><b>8 / 9</b><span>Blargg oam_bug (was 3)</span></div>
+    <div class="fig-n"><b>94</b><span>mooneye passing (was 93)</span></div>
+    <div class="fig-n"><b>0</b><span>changed game results</span></div>
+  </div>
+  <div class="note"><h4>Game Boy note: why the DMG corrupts its own sprite memory</h4><p>OAM holds the 40 sprites, 4 bytes each, and is wired as 20 rows of 8 bytes on a 16-bit bus. In mode 2 the PPU reads one row per M-cycle to find the sprites on the line. The CPU has a separate 16-bit increment/decrement unit, used by <code>INC rr</code>, <code>DEC rr</code>, <code>LD A,(HL+)</code> and the stack pointer updates of <code>PUSH</code>, <code>POP</code>, <code>CALL</code> and <code>RET</code>. That unit puts its value on the address bus even when nothing is read or written. If the value lies in FE00-FEFF while the PPU is reading OAM, the OAM chip sees two accesses at once, and the row being read is overwritten with a mix of itself and the row before. The Game Boy Color fixed it. Games avoid it, which is why no game tested changes; it matters for test ROMs and for exactness.</p></div>
+  <h2>Sources, and where they disagree</h2>
+  <ul>
+    <li><b>Pan Docs, "OAM Corruption Bug":</b> the row layout, the three corruption patterns (write, read, read during increase) as bitwise formulas, and how many corruptions each instruction triggers.</li>
+    <li><b>Blargg's <code>oam_bug</code> ROMs and their source:</b> which instructions cause it and which don't (16-bit additions such as <code>ADD HL,rr</code> and <code>LD HL,SP+n</code> don't), and exactly which M-cycles of a line are affected.</li>
+  </ul>
+  <p>Pan Docs leaves two points open, and the test ROMs settled both:</p>
+  <ul>
+    <li><b>Which row in which M-cycle.</b> Pan Docs says one row per M-cycle but not which comes first. <code>4-scanline_timing</code> brackets it: <code>INC DE</code> one M-cycle before a certain point does nothing, at that point it corrupts, 18 M-cycles later it still does, 19 later it no longer does. The first try, row = dot / 4, was one M-cycle early: that test and <code>5-timing_bug</code> failed, and <code>6-timing_no_bug</code>, which had passed, now failed, because a corruption landed where none belongs. Row = dot / 4 + 1 for the M-cycle starting at that dot (rows 1-19 over dots 0-72) passes all of them. Row 0, the first two sprites, is never touched, as Pan Docs says.</li>
+    <li><b><code>LD (HL+),A</code>: one corruption or two?</b> One paragraph says a write and an increment in the same M-cycle "behave like a single write"; the instruction list says the instruction triggers it twice. A single write passes <code>8-instr_effect</code>, which checks the resulting OAM contents of each instruction.</li>
+  </ul>
+  <h2>Implementation</h2>
+  <div class="fix"><h3>The formulas (<code>corrupt_oam</code> in <code>src/ppu.py</code>)</h3><dl>
+    <dt>Write</dt><dd>Row r (not 0): its first word becomes <code>((a ^ c) &amp; (b ^ c)) ^ c</code>, with a its old value, b the first and c the third word of row r−1; its other three words are copied from row r−1.</dd>
+    <dt>Read</dt><dd>The same with <code>b | (a &amp; c)</code>.</dd>
+    <dt>Read during increase</dt><dd>For rows 4 to 18: the first word of row r−1 becomes <code>(b &amp; (a | c | d)) | (a &amp; c &amp; d)</code> (a: row r−2, b: row r−1, c: row r, d: third word of row r−1), then row r−1 is copied to rows r and r−2. Then a normal read corruption.</dd>
+    <dt>Bytes, not words</dt><dd>Every formula is bitwise, so each bit depends only on the same bit of the inputs. Applying it to each byte of a word gives the word result, and the code needs no 16-bit packing.</dd>
+  </dl></div>
+  <div class="fix"><h3>When it happens (<code>src/cpu.py</code>)</h3><dl>
+    <dt>Bus accesses</dt><dd><code>_read</code> and <code>_write</code> already bring the PPU up to date before any access to FE00-FF7F. For FE00-FEFF they now also call <code>_oam_bug</code>, which asks the PPU for the row of the M-cycle starting now (<code>oam_scan_row()</code>, None outside mode 2) and applies the corruption.</dd>
+    <dt>Increments without an access</dt><dd><code>_oam_idu(value)</code> is called in the M-cycle where the increment unit works: the second M-cycle of <code>INC rr</code>/<code>DEC rr</code>, and the internal M-cycle before the first push of <code>PUSH</code>, <code>CALL</code>, <code>RST</code> and interrupt dispatch. Inside FE00-FEFF it acts as a write.</dd>
+    <dt>Read and increment together</dt><dd><code>LD A,(HL±)</code> and the first read of <code>POP</code>, <code>RET</code> and <code>RETI</code> set a flag before the read, only when the address is in FE00-FEFF, so the read becomes "read during increase". Setting it only for those addresses keeps the fast path for ordinary reads unchanged.</dd>
+  </dl></div>
+  <div class="scroll"><table><thead><tr><th>Instruction (register in FE00-FEFF, mode 2)</th><th>Corruptions, by M-cycle</th></tr></thead><tbody>
+    <tr><td><code>INC rr</code>, <code>DEC rr</code>, <code>LD (HL±),A</code></td><td>write</td></tr>
+    <tr><td><code>LD A,(HL±)</code></td><td>read during increase</td></tr>
+    <tr><td><code>PUSH rr</code>, <code>CALL</code>, <code>RST</code>, interrupt dispatch</td><td>write, write, write (SP update, then two pushes)</td></tr>
+    <tr><td><code>POP rr</code>, <code>RET</code>, <code>RETI</code></td><td>read during increase, read</td></tr>
+    <tr><td><code>ADD HL,rr</code>, <code>LD HL,SP+n</code>, <code>ADD SP,n</code>, <code>INC r</code></td><td>none</td></tr>
+  </tbody></table></div>
+  <div class="fix"><h3>MBC1 multicart</h3><dl>
+    <dt>Hardware</dt><dd>1 MB compilation cartridges wire the MBC1's 2-bit register to ROM bank bits 4-5 instead of 5-6, and leave bit 4 of the 5-bit register unconnected. Each game then sees a 256 KB cartridge of 16 banks, selected by the 2-bit register in mode 1 (Pan Docs, "MBC1").</dd>
+    <dt>Detection</dt><dd>Nothing in the header says "multicart". Each game has its own header, so bank 0x10 starts with a second copy of the Nintendo logo, which a single 1 MB game doesn't have. SnekBoy checks that for 1 MB MBC1 ROMs.</dd>
+    <dt>Banking</dt><dd>Bank at 0x4000 = (2-bit register &lt;&lt; 4) | (5-bit register &amp; 0x0F), and 0x0000 shows bank (2-bit register &lt;&lt; 4) in mode 1. The 00-to-01 rule still looks at all 5 bits.</dd>
+  </dl></div>
+  <h2>Verification</h2>
+  <ul>
+    <li>Blargg <code>oam_bug</code>: 7 of the 8 single ROMs and the combined ROM pass. The eighth, <code>7-timing_effect</code>, prints the OAM contents after every corrupted timing with the LCD off. With the LCD off LY stays 0, so each print waits out a 65,536-pass VBlank timeout. After 40 billion cycles (100 minutes on Python 3.11) it had printed only 3 dumps, and the corruption shown in them is the expected one, so it is counted as unfinished, not failed. The combined <code>oam_bug.gb</code> runs the same checks and passes.</li>
+    <li>mooneye <code>multicart_rom_8Mb</code> passes; the other 13 MBC1 tests still pass.</li>
+    <li>No other test ROM result changed. States, screens and instruction traces of 12 games are identical to the reference.</li>
+    <li>Unit tests: the formulas against a word-level reference written separately from Pan Docs, on random OAM, for every row and kind; the row of each M-cycle of mode 2; the corruptions of 28 instructions and the interrupt dispatch, in order and by M-cycle; multicart detection and banking for every register value.</li>
+    <li>Sixteen planted bugs, each made a test fail. Two first survived: an increment of a value in FEA0-FEFF (which Pan Docs counts) and a logo check on only part of the logo. Tests were added for both.</li>
+  </ul>
+  <div class="take"><h3>Takeaway</h3><p>Documentation and test ROMs answer different questions. The documentation explains what happens; a test ROM that brackets a timing (one M-cycle too early: nothing; on time: corruption) is what pins down when. Where the two disagree, the hardware-verified test decides.</p></div>
+</article>
+
 <!-- ============================================================ SPEED -->
 <article id="speed">
   <p class="ver">Reference · 0.4, 0.8 to 0.9.2, 0.9.6</p>
@@ -1045,12 +1103,10 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 <article id="next">
   <p class="ver">Reference</p>
   <h1>Open problems</h1>
-  <p class="lede">What 0.9.7 does not do, and what would be needed.</p>
+  <p class="lede">What 0.9.8 does not do, and what would be needed.</p>
   <div class="scroll"><table><thead><tr><th>Item</th><th>State</th><th>What it would take</th></tr></thead><tbody>
     <tr><td>Audio (APU)</td><td>Not implemented</td><td>Four channels, the frame sequencer, and mixing to the host at a steady rate. Also costs speed.</td></tr>
     <tr><td>Speed in gameplay</td><td>2 of 11 games at about 60 fps on Python 3.10; all above 98 on 3.11</td><td>Skipping loops that wait on LY or STAT (I/O, so not covered by the RAM polling skip); a batch path for serial transfers</td></tr>
-    <tr><td>OAM corruption bug</td><td>Not emulated</td><td>Corrupt OAM rows on 16-bit increments in mode 2; Blargg <code>oam_bug</code></td></tr>
-    <tr><td>MBC1 multicart</td><td>Not implemented</td><td>Detect the multicart wiring and use the 4-bit bank layout</td></tr>
     <tr><td>Mid-line raster effects</td><td>Not shown; lines are drawn whole</td><td>A per-pixel or per-tile fetcher</td></tr>
     <tr><td>Timeline detail</td><td>4-dot resolution; a request for an interrupt already pending is not shown</td><td>Hooks inside the PPU's event steps and the interrupt request function, at a cost to speed only while capturing</td></tr>
     <tr><td>Game Boy Color</td><td>Out of scope</td><td>Double speed, VRAM and WRAM banks, colour palettes, HDMA</td></tr>
@@ -1077,8 +1133,9 @@ const R=[
  ['v0-9-4','0.9.4','Memory, video',26,93,'108',56.8],
  ['v0-9-5','0.9.5','Timeline',26,93,'124',56.8],
  ['v0-9-6','0.9.6','Speed',26,93,'421',194.0],
- ['v0-9-7','0.9.7','Pacing',26,93,'432',194.0]];
-const THEME={'0.1':'First milestone','0.2':'Memory map','0.3':'Cartridge mappers','0.4':'Speed, part 1','0.5':'Interrupts and timer','0.6':'Graphics (PPU)','0.7':'Timing','0.8':'CPU speed','0.9':'Handlers, HALT skip','0.9.1':'Lazy sync','0.9.2':'Frame loop','0.9.3':'Debugger','0.9.4':'Memory and video','0.9.5':'Timeline','0.9.6':'Speed in gameplay','0.9.7':'Frame pacing'};
+ ['v0-9-7','0.9.7','Pacing',26,93,'432',194.0],
+ ['v0-9-8','0.9.8','DMG hardware',31,94,'508',194.0]];
+const THEME={'0.1':'First milestone','0.2':'Memory map','0.3':'Cartridge mappers','0.4':'Speed, part 1','0.5':'Interrupts and timer','0.6':'Graphics (PPU)','0.7':'Timing','0.8':'CPU speed','0.9':'Handlers, HALT skip','0.9.1':'Lazy sync','0.9.2':'Frame loop','0.9.3':'Debugger','0.9.4':'Memory and video','0.9.5':'Timeline','0.9.6':'Speed in gameplay','0.9.7':'Frame pacing','0.9.8':'Remaining DMG hardware'};
 const maxM=111,maxF=60;
 document.getElementById('rl').innerHTML=R.map(r=>{
   const m=r[4]/maxM*100, f=r[6]==null?0:Math.min(r[6],maxF)/maxF*100;

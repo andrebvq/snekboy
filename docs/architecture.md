@@ -11,7 +11,7 @@ How SnekBoy is built, component by component. For the history behind each design
 | CPU | `src/cpu.py` | Fetch, decode and execute; interrupts; HALT/STOP; the timer; per-access timing; the frame loop |
 | Decoder and handlers | `src/cpu_decoder.py`, `src/instructions_impl.py`, `src/fast_ops.py` | Decoding (used once, to build tables) and instruction semantics |
 | Memory | `src/memory.py` | Address decoding, I/O registers, OAM DMA, serial port, PPU access locks, boot state |
-| Cartridge | `src/cartridge.py` | Header parsing and the MBC1, MBC2, MBC3 (with clock) and MBC5 mappers |
+| Cartridge | `src/cartridge.py` | Header parsing and the MBC1 (and MBC1 multicart), MBC2, MBC3 (with clock) and MBC5 mappers |
 | PPU | `src/ppu.py` | LCD modes and timing, the STAT interrupt line, line rendering |
 | Joypad | `src/joypad.py` | The P1 register and the joypad interrupt |
 | Display | `src/display.py` | pygame window, keyboard, palettes |
@@ -115,7 +115,7 @@ Between events the edges are counted arithmetically, with `(new >> s) - (old >> 
 
 - **OAM DMA:** one setup M-cycle, then 160 M-cycles copying one byte each. OAM reads 0xFF while it runs, a new write to 0xFF46 restarts it, and sources 0xE0-0xFF read work RAM.
 - **Serial:** with the internal clock, a transfer shifts one bit per falling edge of system-counter bit 8 (8192 Hz), then raises the serial interrupt. With no link partner, ones shift in.
-- **Mappers:** a bank switch copies the selected 16 KB ROM bank into the array, so ROM reads stay a plain index. The MBC3 clock reads host time (injectable for tests). Battery RAM is saved as `<rom>.sav`, the clock as `<rom>.rtc`.
+- **Mappers:** a bank switch copies the selected 16 KB ROM bank into the array, so ROM reads stay a plain index. A 1 MB MBC1 ROM with a second Nintendo logo at the start of bank 0x10 is a multicart: the 2-bit register drives ROM bank bits 4-5 and bit 4 of the 5-bit register is ignored. The MBC3 clock reads host time (injectable for tests). Battery RAM is saved as `<rom>.sav`, the clock as `<rom>.rtc`.
 
 ## PPU
 
@@ -125,6 +125,7 @@ A line is 456 dots: OAM search (80), pixel transfer (172 plus penalties), HBlank
 - **Window:** it has its own line counter, which advances only on lines where the window was drawn. It is hidden when LCDC bit 0 is off and shifts left for WX < 7.
 - **Sprites:** up to 10 per line, chosen in OAM order. Where sprites overlap, lower X and then lower OAM index wins. The behind-background test uses the background colour number, not the shade.
 - **STAT:** the four sources are ORed into one line, and the interrupt fires on its rising edge only. LY shows the next line 4 dots early, and line 153 reads LY 0 after its first dots.
+- **OAM corruption bug:** OAM is 20 rows of 8 bytes, and in mode 2 the PPU reads one row per M-cycle; `oam_scan_row()` gives the row for the M-cycle starting now (rows 1-19 on dots 0-72 of the scan; row 0 is never corrupted). The CPU calls `_oam_bug()` from `_read`/`_write` for any access to 0xFE00-0xFEFF, and `_oam_idu()` where a 16-bit increment or decrement puts such a value on the address bus: INC/DEC rr, the SP update before a push (PUSH, CALL, RST, interrupt dispatch). A read in the same M-cycle as an increment (LD A,(HL±), the first read of POP/RET/RETI) is the "read during increase" case. `corrupt_oam()` applies Pan Docs' formulas.
 - **LCD off** stops the PPU (LY 0, mode 0, a blank screen). LCD on restarts at line 0, without an OAM search on the first line.
 
 ## Debugger
@@ -170,8 +171,6 @@ Host inputs are pinned: buttons are scripted, and the MBC3 clock is frozen. Opti
 | Limitation | Effect |
 |---|---|
 | No APU | No sound; sound registers only store values, with unused bits reading 1 |
-| No OAM corruption bug | 6 of Blargg's `oam_bug` ROMs fail; games are not known to depend on it |
 | Line-based rendering | Mid-line raster effects are not shown |
-| No MBC1 multicart | Compilation cartridges with the multicart wiring do not run |
 | DMG only | No Game Boy Color mode; dual-mode games run in DMG mode |
 | Speed | On Python 3.10, 2 of the 11 tested games emulate at about full speed in gameplay rather than faster; Python 3.11 is 1.5-1.8× faster |
