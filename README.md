@@ -19,7 +19,7 @@ The project is a learning exercise in hardware emulation: it aims to be correct 
 | Other hardware | Timer with all edge cases tested by mooneye; OAM DMA; serial port timing (no link partner); joypad |
 | Not implemented | Audio (APU), the DMG OAM corruption bug, MBC1 multicart, Game Boy Color |
 | Debugger | Optional window (`D` key): live disassembly, registers, stack, decoded I/O registers; memory view; tiles, background map and sprites; pause, single-step, code and write breakpoints |
-| Speed | 9 of the 11 commercial games tested run above full speed (60 fps) in gameplay on Python 3.10, the other two at about 60; all of them at 98 fps or more on Python 3.11 |
+| Speed | Uncapped, 9 of the 11 commercial games tested emulate faster than the hardware in gameplay on Python 3.10, the other two at about full speed; on Python 3.11 all 11 have room to spare. The window is paced to about 62 fps |
 
 ## Quick start
 
@@ -77,7 +77,7 @@ snekboy/
 
 ### How a frame runs
 
-The window loop asks the CPU to run 70,224 T-cycles, one frame, with `cpu.run_until_cycle()`. That loop runs instructions through a dispatch table built at start-up. The timer and PPU are brought up to date only when something could observe them: an I/O or video-memory access, a point where an interrupt could be raised, or the end of the frame. A halted CPU, or one polling RAM in a loop for the next frame, skips ahead to the next point where an interrupt it would act on could be requested. The PPU draws each line into a buffer, and the frame is shown and paced to 60 fps. [docs/architecture.md](docs/architecture.md) describes each part.
+The window loop asks the CPU to run 70,224 T-cycles, one frame, with `cpu.run_until_cycle()`. That loop runs instructions through a dispatch table built at start-up. The timer and PPU are brought up to date only when something could observe them: an I/O or video-memory access, a point where an interrupt could be raised, or the end of the frame. A halted CPU, or one polling RAM in a loop for the next frame, skips ahead to the next point where an interrupt it would act on could be requested. The PPU draws each line into a buffer, and the frame is shown and paced with `pygame.time.Clock.tick(60)`, which gives about 62 fps (the hardware runs at 59.73). [docs/architecture.md](docs/architecture.md) describes each part.
 
 ## Accuracy
 
@@ -95,9 +95,9 @@ Blargg's sound tests are excluded, since there is no APU. The mooneye ROMs are n
 
 ### Speed
 
-Measured in gameplay, with the frame cap removed, on a set of 11 commercial games covering every supported mapper:
+Measured by a harness on a set of 11 commercial games covering every supported mapper: frames 700-1200 after scripted Start and A presses, with no frame pacing and no window shown. The numbers say how fast emulation could run. In the window, every game that measures above about 62 plays at the paced rate, and the rest is spare time.
 
-| Python | Gameplay fps | At full speed (60 fps) |
+| Python | Uncapped gameplay fps | Faster than full speed |
 |---|---|---|
 | 3.10 | 58 to 190 | 9 of 11; the other two at 58-63 |
 | 3.11 | 98 to 293 | 11 of 11 |
@@ -160,7 +160,7 @@ A code breakpoint stops the game just before that instruction runs; a write brea
 
 ## Versioning
 
-**Current version: 0.9.6 (Speed in gameplay).** Games run 13-143% faster on Python 3.10: a loop that polls RAM for the next frame is skipped up to the next interrupt it could be waiting for, HALT skips past events that can't wake the CPU, and lines are drawn with byte operations. Emulation is unchanged: every executed instruction, state and screen of 12 games is identical to 0.9.5.
+**Current version: 0.9.6 (Speed in gameplay).** Uncapped gameplay speed is 13-143% higher on Python 3.10: a loop that polls RAM for the next frame is skipped up to the next interrupt it could be waiting for, HALT skips past events that can't wake the CPU, and lines are drawn with byte operations. Emulation is unchanged: every executed instruction, state and screen of 12 games is identical to 0.9.5.
 
 Releases are numbered 0.x while features and accuracy are being built. From 0.9 onwards, performance and polish releases are numbered 0.9.1, 0.9.2 and so on until 1.0. Each release is a tagged merge of one pull request. [CHANGELOG.md](CHANGELOG.md) lists every release, and the [Developer's Logbook](docs/developer_logbook.html) explains each one in depth.
 

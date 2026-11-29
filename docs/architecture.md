@@ -6,7 +6,7 @@ How SnekBoy is built, component by component. For the history behind each design
 
 | Component | File | Role |
 |---|---|---|
-| Emulator | `src/emulator.py` | Loads the ROM and save, runs one frame per loop iteration, renders, paces to 60 fps, writes saves on quit |
+| Emulator | `src/emulator.py` | Loads the ROM and save, runs one frame per loop iteration, renders, paces with `Clock.tick(60)` (about 62 fps), writes saves on quit |
 | CPU | `src/cpu.py` | Fetch, decode and execute; interrupts; HALT/STOP; the timer; per-access timing; the frame loop |
 | Decoder and handlers | `src/cpu_decoder.py`, `src/instructions_impl.py`, `src/fast_ops.py` | Decoding (used once, to build tables) and instruction semantics |
 | Memory | `src/memory.py` | Address decoding, I/O registers, OAM DMA, serial port, PPU access locks, boot state |
@@ -173,4 +173,5 @@ Host inputs are pinned: buttons are scripted, and the MBC3 clock is frozen. Opti
 | Line-based rendering | Mid-line raster effects are not shown |
 | No MBC1 multicart | Compilation cartridges with the multicart wiring do not run |
 | DMG only | No Game Boy Color mode; dual-mode games run in DMG mode |
-| Speed | On Python 3.10, 2 of the 11 tested games run at about 60 fps in gameplay rather than above it; Python 3.11 is 1.5-1.8× faster |
+| Speed | On Python 3.10, 2 of the 11 tested games emulate at about full speed in gameplay rather than faster; Python 3.11 is 1.5-1.8× faster |
+| Frame pacing | The window runs at about 62 fps, about 4% faster than the hardware's 59.73: `Clock.tick(60)` waits whole milliseconds |

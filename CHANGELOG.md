@@ -10,7 +10,8 @@ Speed is uncapped frames per second on Python 3.10; 60 is full speed.
 
 ## 0.9.6 — Speed in gameplay
 
-Gameplay speed on Python 3.10, frame cap removed, 0.9.5 → 0.9.6:
+Uncapped gameplay speed (frames 700-1200, no frame pacing, no window) on Python 3.10, 0.9.5 → 0.9.6.
+In the window, games above about 62 fps play at the paced rate:
 
 | Game | 0.9.5 | 0.9.6 |
 |---|---|---|

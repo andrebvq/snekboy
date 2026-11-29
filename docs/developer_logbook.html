@@ -125,8 +125,10 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
     <li><a href="#v0-9-3"><b>0.9.3</b><span>Debugger</span></a></li>
     <li><a href="#v0-9-4"><b>0.9.4</b><span>Memory and video</span></a></li>
     <li><a href="#v0-9-5"><b>0.9.5</b><span>Timeline</span></a></li>
+    <li class="grp">Performance</li>
     <li><a href="#v0-9-6"><b>0.9.6</b><span>Speed</span></a></li>
     <li class="grp">Reference</li>
+    <li><a class="t" href="#speed"><b>—</b><span>Speed, all releases</span></a></li>
     <li><a class="t" href="#method"><b>—</b><span>Verification method</span></a></li>
     <li><a class="t" href="#next"><b>—</b><span>Open problems</span></a></li>
   </ol>
@@ -137,7 +139,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 <article id="overview">
   <p class="ver">Overview</p>
   <h1>From a crashing Tetris to every DMG acceptance test</h1>
-  <p class="lede">SnekBoy 0.1 ran its CPU tests but crashed Tetris, had no cartridge mappers and ran at about a tenth of full speed. Fourteen releases later, it passes all 93 DMG-relevant mooneye tests and dmg-acid2, plays every game tested, runs 9 of 11 above full speed in pure Python on 3.10 and all of them on 3.11, and has a debugger that shows the game's code, data and timing as it runs.</p>
+  <p class="lede">SnekBoy 0.1 ran its CPU tests but crashed Tetris, had no cartridge mappers and ran at about a tenth of full speed. Fourteen releases later, it passes all 93 DMG-relevant mooneye tests and dmg-acid2, plays every game tested, emulates 9 of 11 faster than full speed in pure Python on 3.10 and all of them on 3.11, and has a debugger that shows the game's code, data and timing as it runs.</p>
   <p>This logbook records each release: the state of the emulator at the time, what was wrong, how each problem was diagnosed, why the fix matches the hardware, and how the result was verified. It is written for readers who want to learn how the Game Boy works, and how an emulator is checked, from the problems this one actually had.</p>
 
   <div class="line" aria-label="Release line">
@@ -150,12 +152,12 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
   </div>
 
   <h2>Two phases</h2>
-  <p><b>0.2 to 0.7 made the emulator correct.</b> A full code review at the 0.1 milestone produced the work list. Each release took one hardware area, fixed it against Pan Docs and the test ROMs, and confirmed that nothing else changed. <b>0.8 to 0.9.2 made it fast without changing behaviour.</b> Every optimisation had to reproduce the previous release instruction for instruction across twelve games.</p>
+  <p><b>0.2 to 0.7 made the emulator correct.</b> A full code review at the 0.1 milestone produced the work list. Each release took one hardware area, fixed it against Pan Docs and the test ROMs, and confirmed that nothing else changed. <b>0.8 to 0.9.2, and 0.9.6, made it fast without changing behaviour.</b> <a href="#speed">Speed, all releases</a> collects every change. Every optimisation had to reproduce the previous release instruction for instruction across twelve games.</p>
   <div class="scroll"><table>
     <thead><tr><th>Release</th><th>Theme</th><th class="n">Blargg /33</th><th class="n">mooneye /111</th><th class="n">Unit tests</th><th class="n">Tetris fps</th></tr></thead>
     <tbody id="ovt"></tbody>
   </table></div>
-  <p class="mono" style="font-size:13px;color:var(--mute)">Blargg: the 33 non-sound ROMs. Speed: Python 3.10, measured by a harness without the window. Releases 0.5 and 0.6 were not benchmarked; they did not target speed.</p>
+  <p class="mono" style="font-size:13px;color:var(--mute)">Blargg: the 33 non-sound ROMs. Tetris fps: first 360 frames on Python 3.10, measured by a harness without the window and without frame pacing; the window itself is paced to about 62 frames per second (see <a href="#speed">Speed, all releases</a>). Releases 0.5 and 0.6 were not benchmarked; they did not target speed.</p>
 
   <h2>How to read an entry</h2>
   <ul>
@@ -773,8 +775,8 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
   <h1>Waiting faster</h1>
   <p class="lede">The slowest games were not slow because of what they computed. Most of their instructions were spent waiting for the next frame, in a three-instruction loop. 0.9.6 recognises that wait and skips it, without changing a single executed result.</p>
   <div class="figs">
-    <div class="fig-n"><b>132</b><span>Tetris gameplay fps on Python 3.10 (was 54)</span></div>
-    <div class="fig-n"><b>9 of 11</b><span>games above 60 fps on 3.10 (was 5)</span></div>
+    <div class="fig-n"><b>132</b><span>Tetris gameplay fps, uncapped, Python 3.10 (was 54)</span></div>
+    <div class="fig-n"><b>9 of 11</b><span>games emulated faster than full speed on 3.10 (was 5)</span></div>
     <div class="fig-n"><b>421</b><span>unit tests (was 124)</span></div>
   </div>
   <h2>Measuring first</h2>
@@ -822,7 +824,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
     <tr><td>Pokémon Red</td><td class="n">52</td><td class="n"><b>60</b></td><td class="n">98</td></tr>
     <tr><td>Pokémon Gold</td><td class="n">52-55</td><td class="n"><b>58-63</b></td><td class="n">99</td></tr>
   </tbody></table></div>
-  <p>Ranges are two runs, alternating versions on an idle machine. The two games left at about 60 on Python 3.10 spend their time in ordinary work, not in waiting.</p>
+  <p>Uncapped benchmark: in the window every game is paced to about 62 frames per second, and the higher numbers mean spare time per frame (see <a href="#speed">What the numbers mean</a>). Ranges are two runs, alternating versions on an idle machine. The two games left at about 60 on Python 3.10 spend their time in ordinary work, not in waiting.</p>
   <div class="note"><h4>Game Boy note: two ways to wait for the next frame</h4><p>A game draws during VBlank, about 1.1 ms of the 16.7 ms frame, and must then wait. <code>HALT</code> stops the CPU until an interrupt; many games instead let the VBlank handler set a flag in RAM and loop on it. On the hardware the two cost the same: nothing else is happening. In an emulator the loop is the expensive one, since every pass is executed. The skip makes the loop as cheap as <code>HALT</code>, which SnekBoy has skipped since 0.9.</p></div>
   <h2>Verification</h2>
   <ul>
@@ -832,6 +834,144 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
     <li>Twenty-two planted bugs, among them ignoring a pending request, LYC 0 one M-cycle late and the palette reversed, each made a test fail. Three first survived because the tests didn't reach the HBlank and LYC 0 rules; the tests were extended until they did. Three others changed nothing and were confirmed equivalent.</li>
   </ul>
   <div class="take"><h3>Takeaway</h3><p>Count what the program does before optimising how the emulator does it. A loop that waits is the cheapest code on the hardware and the most expensive in an emulator. And removing one limit can expose a cost the limit was hiding: measure every game again, not only the ones the change was for.</p></div>
+</article>
+
+<!-- ============================================================ SPEED -->
+<article id="speed">
+  <p class="ver">Reference · 0.4, 0.8 to 0.9.2, 0.9.6</p>
+  <h1>Every speed-up, how it was found, and why it is exact</h1>
+  <p class="lede">Tetris went from 4.5 to 194 emulated frames per second over six speed releases, on the same Python 3.10. None of them changed a single emulated result. This chapter collects every change that made SnekBoy faster, the measurement that pointed at it, and the hardware fact that makes the shortcut exact.</p>
+  <div class="figs">
+    <div class="fig-n"><b>43×</b><span>Tetris, first 360 frames, 0.3 to 0.9.6</span></div>
+    <div class="fig-n"><b>13</b><span>separate changes</span></div>
+    <div class="fig-n"><b>0</b><span>changed results</span></div>
+  </div>
+
+  <h2>What the numbers mean</h2>
+  <div class="note"><h4>Benchmark speed is not the speed on screen</h4><p>All figures here come from a harness that runs the emulator <i>without frame pacing</i>: it emulates a frame, converts it for the display (with SDL's dummy video driver, so nothing is shown) and goes straight on to the next. The result says how fast emulation <i>could</i> run on that machine. The window never runs faster than its pacing: it calls pygame's <code>Clock.tick(60)</code>, which waits whole milliseconds (16 ms), so the window runs at about 62 frames per second (62.2 measured). The real Game Boy shows 4,194,304 / 70,224 = 59.73 frames per second. So a game benchmarked at 132 fps plays at about 62 in the window, with about half of each frame's time to spare; a game benchmarked at 50 visibly slows down. Above about 62, a higher number means headroom, not a faster game.</p></div>
+  <p>Two benchmarks are used. Until 0.9.1, the first 360 frames of each game (mostly intros and title screens). From 0.9.2, also frames 700 to 1200 after scripted Start and A presses, in gameplay, because intros turned out to be much cheaper than play (Pokémon Red: 83 against 45 fps). Run-to-run noise is about ±5%; versions are compared in alternating runs on an idle machine. Everything is single-threaded CPython 3.10 unless marked 3.11.</p>
+  <div class="scroll"><table><thead><tr><th>Release</th><th>Main change</th><th class="n">Tetris, first 360 frames</th><th class="n">Tetris, gameplay</th></tr></thead><tbody>
+    <tr><td>0.3</td><td>(before any speed work)</td><td class="n">4.5</td><td class="n">—</td></tr>
+    <tr><td>0.4</td><td>Drawing: direct VRAM reads, tile-row table, one blit</td><td class="n">9.6</td><td class="n">—</td></tr>
+    <tr><td>0.7</td><td>(accuracy: per-M-cycle memory timing cost speed)</td><td class="n">8.8</td><td class="n">—</td></tr>
+    <tr><td>0.8</td><td>Timer arithmetic, flags byte, dispatch table, fast reads</td><td class="n">28.2</td><td class="n">—</td></tr>
+    <tr><td>0.9</td><td>Generated handlers, HALT skip-ahead</td><td class="n">36.1</td><td class="n">—</td></tr>
+    <tr><td>0.9.1</td><td>Lazy sync of timer and PPU</td><td class="n">43.7</td><td class="n">40.9</td></tr>
+    <tr><td>0.9.2</td><td>Inline frame loop</td><td class="n">56.8</td><td class="n">51.0</td></tr>
+    <tr><td>0.9.6</td><td>Polling-loop skip, interrupt horizon, byte drawing</td><td class="n">194</td><td class="n">132</td></tr>
+  </tbody></table></div>
+
+  <h2>How we knew what to attack</h2>
+  <p>No change was chosen by guessing. Each came out of a measurement, and the next target was always the top of the newest measurement, not the part that looked slow.</p>
+  <div class="scroll"><table><thead><tr><th>Release</th><th>Measurement</th><th>What it showed</th><th>Target chosen</th></tr></thead><tbody>
+    <tr><td>0.4</td><td>cProfile, own time per function</td><td>Most time went to drawing, not to the CPU: every tile byte through <code>Memory.read_byte</code>, and 23,040 pygame calls per frame</td><td>The PPU and the display</td></tr>
+    <tr><td>0.8</td><td>cProfile, own time, 120 frames of Tetris</td><td><code>read_byte</code> 4.2 s from 5.6 M calls (the timer re-reading registers every M-cycle); the if/elif instruction chain 2.7 s; the decoder 2.2 s; the timer loop 1.7 s; flag writes 1.5 s</td><td>Each of the five, in that order</td></tr>
+    <tr><td>0.8</td><td>Instruction counts per opcode</td><td>Tetris executes almost only <code>LDH</code>, <code>AND</code>, <code>JR</code>: a status-polling loop. Super Mario Land sits in <code>HALT</code>, at one timer and PPU call per idle M-cycle</td><td>HALT (0.9); cheaper simple instructions</td></tr>
+    <tr><td>0.9.1</td><td>cProfile after 0.9</td><td>About 40% of the time in advancing the timer and PPU after every instruction, although nothing could see them change</td><td>Lazy sync</td></tr>
+    <tr><td>0.9.2</td><td>Calls per emulated instruction; then a user's remark that play felt slower than the numbers</td><td>About five method calls and dozens of attribute lookups per instruction for values fixed within a frame; and intros far cheaper than play</td><td>One inline loop; the gameplay benchmark</td></tr>
+    <tr><td>0.9.6</td><td>Python 3.10 against 3.11; executed instructions counted per address; cProfile; every game benchmarked against 0.9.5</td><td>3.11 alone gave 1.6-1.9×. 77% of Tetris's instructions, 61% of Kirby's and 72% of Wario Land II's were one loop reading a RAM flag. Line drawing was the largest shared cost elsewhere. The benchmark then exposed two slowdowns (below)</td><td>The polling loop, HALT's stopping points, line drawing</td></tr>
+  </tbody></table></div>
+  <p>Counting instructions per address was the measurement that changed 0.9.6. A profile shows which <i>emulator</i> function is busy; it can't show that the <i>game</i> is doing the same three instructions three hundred thousand times. The count, taken with the debugger's instruction hook, shows it immediately.</p>
+
+  <h2>The changes, by what they remove</h2>
+  <p>Every speed-up removes work at one level: per pixel, per instruction, per M-cycle, or whole stretches of instructions. The deeper the level, the larger the gain, and the stronger the argument needed for exactness.</p>
+
+  <h3>Per pixel: drawing</h3>
+  <div class="fix"><h3>Direct VRAM reads and a tile-row table (0.4)</h3><dl>
+    <dt>Before</dt><dd>Every tile byte went through <code>Memory.read_byte</code>, which applies the CPU's access rules, once or more per pixel; a row of 8 pixels was decoded bit by bit.</dd>
+    <dt>After</dt><dd>The PPU reads the memory array directly. <code>TILE_ROW</code>, a table of 65,536 entries built once, maps each pair of tile bytes to its 8 colour numbers.</dd>
+    <dt>Why exact</dt><dd>The CPU's access rules (VRAM blocked in mode 3) restrict the CPU, not the PPU, which always sees VRAM. Every possible byte pair is in the table, so the lookup is the decoding.</dd>
+  </dl></div>
+  <div class="fix"><h3>One blit per frame (0.4)</h3><dl>
+    <dt>Before</dt><dd>23,040 <code>set_at</code> calls per frame.</dd>
+    <dt>After</dt><dd>The frame's colour numbers go to an 8-bit pygame surface with a 4-entry palette in one block copy, then scale.</dd>
+    <dt>Why exact</dt><dd>Same pixels, same colours; the palette maps the colour numbers instead of a per-pixel call.</dd>
+  </dl></div>
+  <div class="fix"><h3>Lines as bytes (0.9.6)</h3><dl>
+    <dt>Before</dt><dd>Each line built a Python list of up to 168 colour numbers, then a second list through the palette: one Python step per pixel, twice.</dd>
+    <dt>After</dt><dd><code>TILE_ROW_BYTES</code> holds each tile row as 8 bytes. A line is the tile addresses, then one <code>b"".join</code>; the palette is a 256-byte table for <code>bytes.translate</code>, cached per palette value. Join and translate run in C. Sprites loop only over their on-screen columns and test transparency first.</dd>
+    <dt>Why exact</dt><dd>The bytes are the same numbers. A test keeps 0.9.5's list-based drawing as a reference class and compares screens, background colour numbers, drawing time and window line on random video memory, OAM and registers.</dd>
+  </dl></div>
+
+  <h3>Per instruction: the CPU</h3>
+  <div class="fix"><h3>Flags as one byte (0.8)</h3><dl>
+    <dt>Before</dt><dd>A flag write went through a property, a helper, an Enum lookup and a bit-field class: four Python calls.</dd>
+    <dt>After</dt><dd>F is one integer; handlers compute all four flags in one expression, for example AND: <code>f = 0xA0 if res == 0 else 0x20</code>.</dd>
+    <dt>Why exact</dt><dd>F is one byte on the hardware too. In CPython, function calls and attribute lookups cost far more than arithmetic, so this is the pattern behind most gains up to 0.9.2.</dd>
+  </dl></div>
+  <div class="fix"><h3>A dispatch table derived from the decoder (0.8)</h3><dl>
+    <dt>Before</dt><dd>An if-chain over 245 opcodes produced operand names as strings, and an if/elif chain over about 55 instruction types executed them.</dd>
+    <dt>After</dt><dd>At start-up each opcode is decoded once with probe fetch functions that return marker objects; where a marker lands is where the real operand goes. The table holds (handler, operands, operand kind, slot, cycles) per opcode.</dd>
+    <dt>Why exact</dt><dd>The table is produced by the original decoder, so fetch order and cycle counts are identical by construction; a test checks every opcode against the decoder.</dd>
+  </dl></div>
+  <div class="fix"><h3>Fast reads (0.4, 0.8)</h3><dl>
+    <dt>Before</dt><dd>Every read checked every special region; the Gameboy Doctor setting came from the environment on every LY read; the timer read TAC, TMA and IF through the bus.</dd>
+    <dt>After</dt><dd>0.4: ROM, work RAM and high RAM return first, and the setting is read once. 0.8: IE and IF are read straight from the memory array, and register access skips the property layer.</dd>
+    <dt>Why exact</dt><dd>Those regions and registers have no side effects on a read.</dd>
+  </dl></div>
+  <div class="fix"><h3>439 generated handlers (0.9)</h3><dl>
+    <dt>Before</dt><dd>Handlers still received operand names ("B", "(HL)", "NZ") and resolved them on every call.</dd>
+    <dt>After</dt><dd><code>src/fast_ops.py</code> generates one function per register or condition from templates: loads, 8-bit ALU, INC/DEC, jumps, calls, returns, LDH, all CB operations.</dd>
+    <dt>Why exact</dt><dd>Each generated handler is tested against the generic one on 40 random states: registers, flags, memory, bus timing, returned cycles. Planted bugs (a half-carry error, a missing internal cycle in <code>RET cc</code>) fail it.</dd>
+  </dl></div>
+  <div class="fix"><h3>The inline frame loop (0.9.2)</h3><dl>
+    <dt>Before</dt><dd>Each instruction went through <code>step()</code>: about five method calls and dozens of attribute lookups for values that don't change during a frame.</dd>
+    <dt>After</dt><dd><code>_frame_loop</code> keeps those values in local variables and does everything inline: interrupt check, opcode and operands read straight from the memory array with the same per-access timing, handler call, EI countdown, lazy-sync accounting. Anything unusual (halted, DMA, PC outside ROM/RAM, interrupt dispatch, the HALT bug) runs that one instruction through the verified <code>step()</code>.</dd>
+    <dt>Why exact</dt><dd>The common case does the same steps in the same order; the rare cases keep their code. A random-program test compares registers before every instruction and the moment of every I/O access inside each instruction with plain stepping.</dd>
+  </dl></div>
+
+  <h3>Per M-cycle: the timer and PPU</h3>
+  <div class="fix"><h3>Counting timer edges arithmetically (0.8)</h3><dl>
+    <dt>Before</dt><dd>A Python loop ran once per M-cycle, even with the timer off, re-reading TAC, TMA and IF through the bus.</dd>
+    <dt>After</dt><dd>TIMA increments on falling edges of one bit k of the internal counter. Between values <code>old</code> and <code>new</code> there are <code>(new &gt;&gt; (k+1)) − (old &gt;&gt; (k+1))</code> of them: one subtraction for any batch.</dd>
+    <dt>Why exact</dt><dd>It counts the same edges. Where the order of events inside the batch matters (an overflow or reload in progress, a serial transfer, an overflow inside the batch) the exact per-M-cycle path runs.</dd>
+  </dl></div>
+  <div class="fix"><h3>Lazy sync (0.9.1)</h3><dl>
+    <dt>Before</dt><dd>Timer and PPU advanced after every instruction.</dd>
+    <dt>After</dt><dd>The CPU owes them cycles (<code>_lag</code>) and pays before an I/O, VRAM or OAM access, at the next point where an interrupt could be raised (the budget), and at the frame's end.</dd>
+    <dt>Why exact</dt><dd>A running CPU can observe the timer and PPU only in those three ways. Nobody can tell when the PPU did its work as long as it is done before anyone looks.</dd>
+  </dl></div>
+
+  <h3>Whole stretches: not executing what changes nothing</h3>
+  <div class="fix"><h3>HALT skip-ahead (0.9, refined in 0.9.6)</h3><dl>
+    <dt>Before</dt><dd>A halted CPU idled one M-cycle at a time, each with a timer and PPU call: up to 17,556 calls per frame (70,224 / 4) for nothing.</dd>
+    <dt>After</dt><dd>It jumps to the earliest of the frame's end and the interrupt horizon (below) in one batch. In 0.9 the horizon was the next PPU event of any kind or the TIMA overflow; since 0.9.6 it counts only events that can wake the CPU.</dd>
+    <dt>Why exact</dt><dd>The PPU is batch-invariant: it changes state only at fixed dots and reads nothing a halted CPU can change, so advancing 1,000 cycles at once equals 250 steps of 4. The only thing that matters is <i>when the CPU notices</i> an interrupt, and the batch never passes that point.</dd>
+  </dl></div>
+  <div class="fix"><h3>The interrupt horizon (0.9.6)</h3><dl>
+    <dt>Idea</dt><dd><code>_poll_horizon()</code> returns the T-cycles until the first event that requests an interrupt the CPU would act on (enabled in IE; for a polling loop also IME set). PPU events that request nothing enabled are processed in order inside the batch and don't end it.</dd>
+    <dt>Rules</dt><dd>VBlank if enabled: the start of line 144. STAT, if enabled: with the OAM or VBlank source on, every PPU event; with LY=LYC only, the start of line LYC (dot 4 of line 153 for LYC 0); with HBlank, the end of drawing on the current or next visible line. Timer: one M-cycle <i>before</i> the overflow, always. Zero if DMA, serial or a TIMA reload is running, or if an enabled request is already pending.</dd>
+    <dt>Why exact</dt><dd>The STAT interrupt fires on a rising edge of the combined STAT line, which can only rise where an enabled source turns on. TIMA requests its interrupt one M-cycle after the overflow, so stopping before the overflow loses nothing, and keeps the batch off the exact timer path.</dd>
+  </dl></div>
+  <div class="fix"><h3>The polling-loop skip (0.9.6)</h3><dl>
+    <dt>Idea</dt><dd>After a taken <code>JR</code> backwards, <code>_poll_skip</code> checks whether the loop between the target and the jump is a polling loop. If so, it moves the clock forward by whole passes to just before the interrupt horizon or the frame's end, and settles the timer and PPU in one batch.</dd>
+    <dt>Static test</dt><dd>At most 24 bytes; only <code>NOP</code>, <code>LD r,r'</code>, ALU on A with a register or immediate, <code>BIT n,r</code>, <code>LDH A,(n)</code> into high RAM, <code>LD A,(nn)</code> into work or high RAM, and <code>JR cc</code> that either leave the loop forward or go back to its start. The cycles per pass come from these opcodes. The result is cached per loop and re-checked against its code bytes.</dd>
+    <dt>Fixed point</dt><dd>The loop has arrived at its start twice, exactly one pass's cycles apart, with A, F, B, C, D, E, H, L, SP and IME all equal. An interrupt in between would have added at least 20 cycles.</dd>
+    <dt>Why exact</dt><dd>The loop writes nothing and reads only RAM, which only the CPU can change. One pass left every register as it found it, so every next pass does exactly the same until an interrupt handler runs, and that can't happen before the horizon. Debugger hooks turn the skip off, so stepping still sees every pass.</dd>
+  </dl></div>
+  <div class="note"><h4>Game Boy note: two ways to wait for the next frame</h4><p>A game prepares its frame, then waits for VBlank. With <code>HALT</code>, the CPU stops until an interrupt. With a polling loop, the VBlank handler sets a flag in RAM and the main code re-reads it. On the hardware both cost nothing, because the CPU has nothing else to do. In an emulator a polling loop is the most expensive code there is: every pass is emulated. Tetris spends 77% of its instructions there.</p></div>
+
+  <h2>What the measurements caught along the way</h2>
+  <div class="scroll"><table><thead><tr><th>Release</th><th>Problem</th><th>Found by</th><th>Fix</th></tr></thead><tbody>
+    <tr><td>0.9</td><td>Pokémon Gold's traces differed even on unchanged code</td><td>Instruction traces</td><td>Freeze the host clock in every harness (MBC3 reads it)</td></tr>
+    <tr><td>0.9.1</td><td>Owed cycles dropped on an illegal opcode</td><td>Random-program test, made strict by planted bugs</td><td>The owed cycles are paid there too</td></tr>
+    <tr><td>0.9.1</td><td>A longer budget gave only 3%</td><td>Benchmark</td><td>Reverted; the cost was calls per instruction, not syncs</td></tr>
+    <tr><td>0.9.6</td><td>Skip ran past a VBlank requested during the loop's last instruction</td><td>Skip against no skip at every frame end (Tetris, frame 12)</td><td>Horizon 0 while an enabled request is pending</td></tr>
+    <tr><td>0.9.6</td><td>Dr. Mario 16% and Super Mario Land 9% <i>slower</i></td><td>Benchmark of every game; profile showed the exact timer path on ~8,000-M-cycle batches</td><td>Stop one M-cycle before each TIMA overflow</td></tr>
+    <tr><td>0.9.6</td><td>Pokémon Gold 5% slower</td><td>Benchmark; profile showed ~580 HALT skips per frame</td><td>Exact horizon for the HBlank source; cheap early exits</td></tr>
+  </tbody></table></div>
+  <p>The 0.9.1 rejection and the 0.9.6 horizon are the same idea, a longer batch. On its own it saved a few syncs per frame. Combined with a skip that removes the instructions between those syncs, the length of the batch became the speed.</p>
+
+  <h2>Where the time goes now</h2>
+  <p>cProfile in gameplay (frames 700-1200), share of own time. The profiler itself adds a cost per Python call, so these shares say where to look, not exact fractions of real time.</p>
+  <div class="scroll"><table><thead><tr><th>Game</th><th class="n">Frame loop, 0.9.5</th><th class="n">Frame loop, 0.9.6</th><th>Largest remaining cost</th></tr></thead><tbody>
+    <tr><td>Tetris</td><td class="n">44%</td><td class="n">21%</td><td>Line drawing, about a quarter (sprites 10%)</td></tr>
+    <tr><td>Kirby's Dream Land</td><td class="n">41%</td><td class="n">28%</td><td>Line drawing and memory writes</td></tr>
+    <tr><td>Wario Land II</td><td class="n">34%</td><td class="n">31%</td><td>A second wait loop that reads LY, an I/O register, so not skippable</td></tr>
+    <tr><td>Pokémon Red</td><td class="n">26%</td><td class="n">32%</td><td>Ordinary game code; no single loop dominates</td></tr>
+  </tbody></table></div>
+  <p>Python itself is the other lever: 3.11 runs the same code 1.5-1.8× faster than 3.10, for every game.</p>
+  <div class="take"><h3>Takeaway</h3><p>Measure at the level of the program being emulated, not only the emulator. Every exact shortcut rests on one hardware fact (the PPU reads nothing the CPU can change; interrupts are only noticed at request points; RAM changes only when the CPU writes it), and every one has a test that compares it with the slow path and is shown, by planting bugs, able to fail.</p></div>
 </article>
 
 <!-- ============================================================ METHOD -->
@@ -870,6 +1010,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
   <div class="scroll"><table><thead><tr><th>Item</th><th>State</th><th>What it would take</th></tr></thead><tbody>
     <tr><td>Audio (APU)</td><td>Not implemented</td><td>Four channels, the frame sequencer, and mixing to the host at a steady rate. Also costs speed.</td></tr>
     <tr><td>Speed in gameplay</td><td>2 of 11 games at about 60 fps on Python 3.10; all above 98 on 3.11</td><td>Skipping loops that wait on LY or STAT (I/O, so not covered by the RAM polling skip); a batch path for serial transfers</td></tr>
+    <tr><td>Frame pacing</td><td>The window runs at about 62 frames per second; the hardware at 59.73</td><td>Pace by elapsed time against 70,224 cycles per frame instead of <code>Clock.tick(60)</code>, which waits whole milliseconds</td></tr>
     <tr><td>OAM corruption bug</td><td>Not emulated</td><td>Corrupt OAM rows on 16-bit increments in mode 2; Blargg <code>oam_bug</code></td></tr>
     <tr><td>MBC1 multicart</td><td>Not implemented</td><td>Detect the multicart wiring and use the 4-bit bank layout</td></tr>
     <tr><td>Mid-line raster effects</td><td>Not shown; lines are drawn whole</td><td>A per-pixel or per-tile fetcher</td></tr>
