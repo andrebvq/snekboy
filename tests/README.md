@@ -4,7 +4,7 @@
 
 ```bash
 pip install pytest
-python -m pytest tests                 # all 124 unit tests, about a minute
+python -m pytest tests                 # all 421 unit tests, about two minutes
 python -m pytest tests/test_ppu.py -q  # one file
 python tests/run_all_test_roms.py      # Blargg ROMs from test_roms/
 ```
@@ -21,6 +21,8 @@ python tests/run_all_test_roms.py      # Blargg ROMs from test_roms/
 | `test_timer.py` | 4 | DIV and TIMA rates, TMA reload |
 | `test_timing.py` | 7 | Per-access timing, OAM DMA window and restart, serial transfer, joypad interrupt |
 | `test_halt_skip.py` | 1 | HALT skip-ahead against one-M-cycle idling, 60 random timer/PPU setups |
+| `test_poll_skip.py` | 267 | Polling-loop skip against executing the loop, on 60 random programs (three loop shapes, random interrupts, STAT sources, LYC and timer; handlers record DIV and LY); loops that write, read I/O or change registers are not skipped; the interrupt horizon against a conservative one (every PPU event) on programs that poll and halt, and never past the first enabled request when only the hardware is advanced |
+| `test_render_bytes.py` | 30 | Line drawing against 0.9.5's list-based drawing (kept in the test) on random video memory, OAM and registers: screen, background colour numbers, drawing time, window line |
 | `test_lazy_sync.py` | 3 | The frame loop against plain `step()` on random I/O programs: registers before every instruction, the timing of every I/O access, final timer/PPU state and screen |
 | `test_ppu.py` | 17 | Tile addressing, window, sprite priority, LCD off/on, STAT line, mode-3 length, line 153 |
 | `test_memory.py` | 4 | Basic reads and writes |

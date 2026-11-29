@@ -71,7 +71,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .line-h{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px 18px;align-items:baseline;margin-bottom:14px}
 .line-h b{font-size:16px}
 .line-h span{font-size:13px;color:var(--mute)}
-.rl{display:grid;grid-template-columns:repeat(14,minmax(0,1fr));gap:4px;position:relative}
+.rl{display:grid;grid-template-columns:repeat(15,minmax(0,1fr));gap:4px;position:relative}
 .rl a{display:grid;grid-template-rows:auto auto 92px 92px;gap:6px;text-decoration:none;color:var(--ink);text-align:center;font-size:13px;padding:4px 2px;border-radius:5px}
 .rl a:hover{background:var(--bg)}
 .rl .dot{width:18px;height:18px;border-radius:50%;margin:0 auto;border:4px solid var(--ink);background:var(--bg);position:relative;z-index:1}
@@ -125,6 +125,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
     <li><a href="#v0-9-3"><b>0.9.3</b><span>Debugger</span></a></li>
     <li><a href="#v0-9-4"><b>0.9.4</b><span>Memory and video</span></a></li>
     <li><a href="#v0-9-5"><b>0.9.5</b><span>Timeline</span></a></li>
+    <li><a href="#v0-9-6"><b>0.9.6</b><span>Speed</span></a></li>
     <li class="grp">Reference</li>
     <li><a class="t" href="#method"><b>—</b><span>Verification method</span></a></li>
     <li><a class="t" href="#next"><b>—</b><span>Open problems</span></a></li>
@@ -136,7 +137,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 <article id="overview">
   <p class="ver">Overview</p>
   <h1>From a crashing Tetris to every DMG acceptance test</h1>
-  <p class="lede">SnekBoy 0.1 ran its CPU tests but crashed Tetris, had no cartridge mappers and ran at about a tenth of full speed. Thirteen releases later, it passes all 93 DMG-relevant mooneye tests and dmg-acid2, plays every game tested, runs 5 of 11 at full speed in pure Python, and has a debugger that shows the game's code, data and timing as it runs.</p>
+  <p class="lede">SnekBoy 0.1 ran its CPU tests but crashed Tetris, had no cartridge mappers and ran at about a tenth of full speed. Fourteen releases later, it passes all 93 DMG-relevant mooneye tests and dmg-acid2, plays every game tested, runs 9 of 11 above full speed in pure Python on 3.10 and all of them on 3.11, and has a debugger that shows the game's code, data and timing as it runs.</p>
   <p>This logbook records each release: the state of the emulator at the time, what was wrong, how each problem was diagnosed, why the fix matches the hardware, and how the result was verified. It is written for readers who want to learn how the Game Boy works, and how an emulator is checked, from the problems this one actually had.</p>
 
   <div class="line" aria-label="Release line">
@@ -220,7 +221,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
     <li><b>More games:</b> cartridge mappers (0.3), so the other test games could load.</li>
     <li><b>Speed to test with:</b> a first performance pass (0.4), because a test run at a tenth of full speed takes minutes.</li>
     <li><b>Accuracy area by area:</b> interrupts and timer (0.5), PPU (0.6), then the timing core (0.7).</li>
-    <li><b>Speed with identical behaviour:</b> 0.8 to 0.9.2.</li>
+    <li><b>Speed with identical behaviour:</b> 0.8 to 0.9.2, and 0.9.6.</li>
     <li><b>Tools to see inside:</b> the debugger (0.9.3), with memory and video views (0.9.4) and a frame timeline (0.9.5).</li>
   </ol>
   <div class="take"><h3>Takeaway</h3><p>Passing CPU tests says little about a whole system. Most of the defects were in memory, I/O and the PPU, which the CPU tests do not exercise.</p></div>
@@ -766,6 +767,73 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
   <div class="take"><h3>Takeaway</h3><p>A breakpoint answers what happened; a timeline answers when, relative to everything else. On hardware where the same write means different things in HBlank and in the middle of a line, the dot is part of the explanation.</p></div>
 </article>
 
+<!-- ============================================================ 0.9.6 -->
+<article id="v0-9-6">
+  <p class="ver">0.9.6 · PR #17 · Speed</p>
+  <h1>Waiting faster</h1>
+  <p class="lede">The slowest games were not slow because of what they computed. Most of their instructions were spent waiting for the next frame, in a three-instruction loop. 0.9.6 recognises that wait and skips it, without changing a single executed result.</p>
+  <div class="figs">
+    <div class="fig-n"><b>132</b><span>Tetris gameplay fps on Python 3.10 (was 54)</span></div>
+    <div class="fig-n"><b>9 of 11</b><span>games above 60 fps on 3.10 (was 5)</span></div>
+    <div class="fig-n"><b>421</b><span>unit tests (was 124)</span></div>
+  </div>
+  <h2>Measuring first</h2>
+  <p>Two measurements came before any change. On Python 3.11, the same code ran every game 1.6 to 1.9 times faster, all above 84 fps. On 3.10, six games were below 60, and counting executed instructions per address in gameplay showed where three of them spent their time:</p>
+  <div class="scroll"><table><thead><tr><th>Game</th><th>Loop</th><th class="n">Share of instructions</th></tr></thead><tbody>
+    <tr><td>Tetris</td><td><code>LDH A,($FF85); AND A; JR Z</code></td><td class="n">77%</td></tr>
+    <tr><td>Kirby's Dream Land</td><td><code>LDH A,($FF8C); BIT 5,A; JR NZ; BIT 6,A; JR NZ</code></td><td class="n">61%</td></tr>
+    <tr><td>Wario Land II</td><td><code>LD A,($C60F); AND A; JR Z</code></td><td class="n">72%</td></tr>
+  </tbody></table></div>
+  <p>Each loop reads a flag in RAM until the VBlank interrupt handler sets it. The other three slow games spread their time more evenly, with line drawing the largest shared part.</p>
+  <h2>Design</h2>
+  <div class="fix"><h3>Skipping a polling loop exactly</h3><dl>
+    <dt>Problem</dt><dd>Skipping instructions is only safe if their result is known without running them, and if nothing else can happen while they are skipped.</dd>
+    <dt>Solution</dt><dd>Two checks. The code of the loop may only load from fixed work-RAM or high-RAM addresses, test and branch: nothing that writes memory or touches I/O. And the loop must have come back to its start once with every register and flag unchanged, exactly one pass's cycles later. Work RAM and high RAM change only when the CPU writes them, so from then on every pass repeats the last one until an interrupt handler runs. The skip moves the clock to just before the next point where an interrupt could be dispatched, and brings the timer and PPU up to that point in one batch.</dd>
+  </dl></div>
+  <div class="fix"><h3>Only the events that matter</h3><dl>
+    <dt>Problem</dt><dd>The first version stopped at every PPU event, about five per line, as HALT skip-ahead had done since 0.9. Tetris rose from 54 to 73 fps, Wario Land II barely moved.</dd>
+    <dt>Solution</dt><dd>Only an event that requests an interrupt the CPU will act on can end the wait. The interrupt horizon counts VBlank if enabled, every PPU event only if the OAM or VBlank STAT source is on, the start of line LYC for the LY=LYC source, the end of drawing for the HBlank source, and the timer. Events in between are processed in order inside one batch, with the same result. HALT skip-ahead uses the same horizon. Tetris reached 132 fps.</dd>
+  </dl></div>
+  <div class="fix"><h3>The bug the state comparison caught</h3><dl>
+    <dt>Problem</dt><dd>With the new horizon, the states of Tetris and Zelda DX no longer matched 0.9.5. A run with and without the skip, compared at every frame end, first differed at frame 12 of Tetris: one run was already in the VBlank handler, the other still in the loop.</dd>
+    <dt>Diagnosis</dt><dd>VBlank had begun during the loop's last instruction. The request was pending and due at the very next instruction, but the horizon measured the distance to the next VBlank, a frame away.</dd>
+    <dt>Solution</dt><dd>A pending enabled request means a horizon of zero. All 12 games then matched for 1,200 frames, with and without the skip.</dd>
+  </dl></div>
+  <div class="fix"><h3>The regression the benchmark caught</h3><dl>
+    <dt>Problem</dt><dd>The first full benchmark showed Dr. Mario 16% slower than 0.9.5 and Super Mario Land 9% slower, with identical results.</dd>
+    <dt>Diagnosis</dt><dd>The profile showed the timer's exact path handling batches of about 8,000 M-cycles. When a batch contains a TIMA overflow, the timer falls back to its exact path, one M-cycle at a time. In 0.9.5 batches stopped at every PPU event, so this cost was small; now a halted stretch could run from far away straight up to an overflow.</dd>
+    <dt>Solution</dt><dd>The horizon ends one M-cycle before each overflow. The interrupt is only requested one M-cycle after the overflow, so this is still exact. Dr. Mario went from 104 to 175 fps.</dd>
+  </dl></div>
+  <div class="fix"><h3>Lines in bytes</h3><dl>
+    <dt>Problem</dt><dd>Each line built a Python list of 168 colour numbers, then mapped each through the palette in a second list.</dd>
+    <dt>Solution</dt><dd>Each 8-pixel tile row is looked up as 8 bytes; a line is one join, and the palette is applied with <code>bytes.translate</code>. Both run in C. A test keeps the old drawing code as the reference.</dd>
+  </dl></div>
+  <h2>Result</h2>
+  <div class="scroll"><table><thead><tr><th>Gameplay fps</th><th class="n">0.9.5 (3.10)</th><th class="n">0.9.6 (3.10)</th><th class="n">0.9.6 (3.11)</th></tr></thead><tbody>
+    <tr><td>Tetris</td><td class="n">54-55</td><td class="n"><b>132-133</b></td><td class="n">211</td></tr>
+    <tr><td>Kirby's Dream Land</td><td class="n">49-51</td><td class="n"><b>88-91</b></td><td class="n">150</td></tr>
+    <tr><td>Dr. Mario</td><td class="n">111-112</td><td class="n"><b>174-176</b></td><td class="n">258</td></tr>
+    <tr><td>Final Fantasy Legend</td><td class="n">121-122</td><td class="n"><b>185-190</b></td><td class="n">293</td></tr>
+    <tr><td>Super Mario Land</td><td class="n">89-91</td><td class="n"><b>122-126</b></td><td class="n">201</td></tr>
+    <tr><td>Super Mario Land 2</td><td class="n">83-87</td><td class="n"><b>108-113</b></td><td class="n">182</td></tr>
+    <tr><td>Wario Land II</td><td class="n">57-58</td><td class="n"><b>70</b></td><td class="n">123</td></tr>
+    <tr><td>Alleyway</td><td class="n">55</td><td class="n"><b>66-68</b></td><td class="n">109</td></tr>
+    <tr><td>Zelda DX</td><td class="n">63-64</td><td class="n"><b>75</b></td><td class="n">123</td></tr>
+    <tr><td>Pokémon Red</td><td class="n">52</td><td class="n"><b>60</b></td><td class="n">98</td></tr>
+    <tr><td>Pokémon Gold</td><td class="n">52-55</td><td class="n"><b>58-63</b></td><td class="n">99</td></tr>
+  </tbody></table></div>
+  <p>Ranges are two runs, alternating versions on an idle machine. The two games left at about 60 on Python 3.10 spend their time in ordinary work, not in waiting.</p>
+  <div class="note"><h4>Game Boy note: two ways to wait for the next frame</h4><p>A game draws during VBlank, about 1.1 ms of the 16.7 ms frame, and must then wait. <code>HALT</code> stops the CPU until an interrupt; many games instead let the VBlank handler set a flag in RAM and loop on it. On the hardware the two cost the same: nothing else is happening. In an emulator the loop is the expensive one, since every pass is executed. The skip makes the loop as cheap as <code>HALT</code>, which SnekBoy has skipped since 0.9.</p></div>
+  <h2>Verification</h2>
+  <ul>
+    <li>Runs with and without the skip, compared at every frame end: identical for 1,200 frames in all 12 test ROMs.</li>
+    <li>States, screens and instruction traces of 12 games identical to 0.9.5; all 144 test ROM results unchanged. The instruction trace turns the polling skip off (it uses the instruction hook), so it covers the HALT and drawing changes; the state and screen comparisons cover the skip.</li>
+    <li>New tests: the skip against executing the loop on 60 random programs whose handlers record DIV and LY; the horizon against a conservative one on programs that poll and halt; the horizon never past the first enabled request when only the hardware is advanced, and exact for LY=LYC; line drawing against 0.9.5's on random video memory.</li>
+    <li>Twenty-two planted bugs, among them ignoring a pending request, LYC 0 one M-cycle late and the palette reversed, each made a test fail. Three first survived because the tests didn't reach the HBlank and LYC 0 rules; the tests were extended until they did. Three others changed nothing and were confirmed equivalent.</li>
+  </ul>
+  <div class="take"><h3>Takeaway</h3><p>Count what the program does before optimising how the emulator does it. A loop that waits is the cheapest code on the hardware and the most expensive in an emulator. And removing one limit can expose a cost the limit was hiding: measure every game again, not only the ones the change was for.</p></div>
+</article>
+
 <!-- ============================================================ METHOD -->
 <article id="method">
   <p class="ver">Reference</p>
@@ -789,6 +857,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
     <li>For behaviour changes, only the targeted tests may change. For optimisations, nothing may change.</li>
     <li>Report the number measured, including when it is lower than expected. The 0.9.1 estimate was +35-50%; the measurement was +12-22%.</li>
     <li>After planting a bug, restore the file with a new timestamp. Python reuses a cached <code>.pyc</code> when the source's timestamp and size match, and a planted bug is often the same length as the real line; in 0.9.4 a restored file kept running the bug until the cache was cleared.</li>
+    <li>After removing a limit, benchmark every game again, not only the ones the change was for. In 0.9.6, a limit that kept batches short had been hiding a slow path; two games got slower until it was found.</li>
     <li>Measure speed on an idle machine, and compare versions in alternating runs. A benchmark run while other checks use the cores, or while the game moves to heavier scenes, shows differences that aren't there.</li>
   </ul>
 </article>
@@ -797,10 +866,10 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 <article id="next">
   <p class="ver">Reference</p>
   <h1>Open problems</h1>
-  <p class="lede">What 0.9.5 does not do, and what would be needed.</p>
+  <p class="lede">What 0.9.6 does not do, and what would be needed.</p>
   <div class="scroll"><table><thead><tr><th>Item</th><th>State</th><th>What it would take</th></tr></thead><tbody>
     <tr><td>Audio (APU)</td><td>Not implemented</td><td>Four channels, the frame sequencer, and mixing to the host at a steady rate. Also costs speed.</td></tr>
-    <tr><td>Speed in gameplay</td><td>6 of 11 games at 51-55 fps on Python 3.10</td><td>Measure Python 3.11+ on the current version (on 0.9 it was about 1.9× faster); a tile-row cache in the PPU; idle-loop detection</td></tr>
+    <tr><td>Speed in gameplay</td><td>2 of 11 games at about 60 fps on Python 3.10; all above 98 on 3.11</td><td>Skipping loops that wait on LY or STAT (I/O, so not covered by the RAM polling skip); a batch path for serial transfers</td></tr>
     <tr><td>OAM corruption bug</td><td>Not emulated</td><td>Corrupt OAM rows on 16-bit increments in mode 2; Blargg <code>oam_bug</code></td></tr>
     <tr><td>MBC1 multicart</td><td>Not implemented</td><td>Detect the multicart wiring and use the 4-bit bank layout</td></tr>
     <tr><td>Mid-line raster effects</td><td>Not shown; lines are drawn whole</td><td>A per-pixel or per-tile fetcher</td></tr>
@@ -827,8 +896,9 @@ const R=[
  ['v0-9-2','0.9.2','Frame loop',26,93,'75',56.8],
  ['v0-9-3','0.9.3','Debugger',26,93,'97',56.8],
  ['v0-9-4','0.9.4','Memory, video',26,93,'108',56.8],
- ['v0-9-5','0.9.5','Timeline',26,93,'124',56.8]];
-const THEME={'0.1':'First milestone','0.2':'Memory map','0.3':'Cartridge mappers','0.4':'Speed, part 1','0.5':'Interrupts and timer','0.6':'Graphics (PPU)','0.7':'Timing','0.8':'CPU speed','0.9':'Handlers, HALT skip','0.9.1':'Lazy sync','0.9.2':'Frame loop','0.9.3':'Debugger','0.9.4':'Memory and video','0.9.5':'Timeline'};
+ ['v0-9-5','0.9.5','Timeline',26,93,'124',56.8],
+ ['v0-9-6','0.9.6','Speed',26,93,'421',194.0]];
+const THEME={'0.1':'First milestone','0.2':'Memory map','0.3':'Cartridge mappers','0.4':'Speed, part 1','0.5':'Interrupts and timer','0.6':'Graphics (PPU)','0.7':'Timing','0.8':'CPU speed','0.9':'Handlers, HALT skip','0.9.1':'Lazy sync','0.9.2':'Frame loop','0.9.3':'Debugger','0.9.4':'Memory and video','0.9.5':'Timeline','0.9.6':'Speed in gameplay'};
 const maxM=111,maxF=60;
 document.getElementById('rl').innerHTML=R.map(r=>{
   const m=r[4]/maxM*100, f=r[6]==null?0:Math.min(r[6],maxF)/maxF*100;

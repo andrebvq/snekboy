@@ -40,9 +40,28 @@ Inside `run_until_cycle()`, advancing the timer and PPU after every instruction 
 
 A write to 0xFF00-0xFF7F resets the budget, because TAC, LCDC, LYC, STAT and DIV can move the next event. During OAM DMA, a serial transfer, or a TIMA overflow or reload, the budget is 0, which means a sync after every instruction.
 
+### Interrupt horizon
+
+`CPU._poll_horizon()` gives the T-cycles until the first event that could request an interrupt the CPU would act on: for a running CPU, one enabled in IE while IME is set; for a halted one, any enabled in IE. It counts:
+
+- VBlank: the start of line 144, if enabled;
+- STAT: every PPU event if the OAM or VBlank source is on; otherwise the earliest point where an enabled source turns on: the start of line LYC for LY=LYC (line 153, dot 4 for LYC 0), the end of drawing on the next visible line for HBlank (dot 252 at the earliest while it is not yet known);
+- Timer: one M-cycle before the next TIMA overflow, enabled or not. The interrupt is requested one M-cycle after the overflow, and a batch containing the overflow would be handled exactly but M-cycle by M-cycle, which is slow for a long batch.
+
+It is 0 when an enabled interrupt is already requested, and while OAM DMA, a serial transfer or a TIMA reload is in progress. Events that request nothing the CPU would act on are not counted: the PPU's `step()` processes any number of events in order, and the timer's batch path falls back to the exact path around an overflow, so advancing through them in one batch gives the same state.
+
 ### HALT skip-ahead
 
-A halted CPU advances straight to the earliest of: the caller's deadline, the next PPU event, or the TIMA overflow edge (`CPU._halt_skip`). It uses single M-cycles while DMA, serial or a TIMA reload is active. The timer and PPU change state only at fixed points and read nothing a halted CPU can change, so advancing them in one batch gives the same result as many small steps.
+A halted CPU advances straight to the earlier of the caller's deadline and the interrupt horizon (`CPU._halt_skip`), one M-cycle at a time while the horizon is 0. The timer and PPU read nothing a halted CPU can change.
+
+### Polling loops
+
+Many games wait for the next frame in a loop that re-reads a flag in RAM until the VBlank handler sets it, instead of halting. After a taken `JR` back to an earlier address, the frame loop calls `CPU._poll_skip`, which applies when:
+
+1. The code between the target and the `JR` uses only register loads and arithmetic, `BIT`, `NOP`, loads from fixed work-RAM or high-RAM addresses, and branches that leave forward or go back to the start (`_poll_loop`, checked against the code bytes each time). None of these writes memory or touches I/O, and only the CPU writes those RAM areas.
+2. The previous arrival at the loop start was exactly one pass earlier, and every register and flag is the same. The loop has then reached a fixed point: each further pass repeats it until an interrupt handler changes the flag.
+
+The passes up to the interrupt horizon, or the end of the frame, are then skipped: `total_cycles` moves on and the timer and PPU catch up in one batch, so the state is exactly what executing them gives. The skip is off while the debugger's instruction hook is set.
 
 ## CPU
 
@@ -60,6 +79,7 @@ At start-up, `_build_dispatch()` runs every opcode once through the decoder with
 2. The opcode, read straight from ROM, WRAM or HRAM.
 3. Operand bytes, read straight when they are in those regions too, with the same `_acc` positions as the bus.
 4. The handler call, the EI countdown and the lazy-sync accounting.
+5. After a taken `JR` backwards, the polling-loop check (see [Polling loops](#polling-loops)).
 
 Anything else uses `step()` for that one instruction: halted, stopped, locked, HALT bug pending, OAM DMA running, PC elsewhere, an interrupt to dispatch, or an illegal opcode. `_on_instruction` is an optional hook called before each instruction, for tracing tools. With the Gameboy Doctor logger active, the loop uses `step()` throughout.
 
@@ -100,7 +120,7 @@ Between events the edges are counted arithmetically, with `(new >> s) - (old >> 
 
 A line is 456 dots: OAM search (80), pixel transfer (172 plus penalties), HBlank, and lines 144-153 as VBlank. The pixel-transfer length adds fine X scroll (SCX & 7), 6 dots when the window starts, and the sprite stalls, so HBlank and the STAT mode change happen on the right dot.
 
-- **Rendering is line-based:** the whole line is drawn when pixel transfer starts, from the register values at that moment. Mid-line register changes are not shown (no game tested relies on them). Each 8-pixel tile row is decoded with one table lookup.
+- **Rendering is line-based:** the whole line is drawn when pixel transfer starts, from the register values at that moment. Mid-line register changes are not shown (no game tested relies on them). Each 8-pixel tile row is decoded with one table lookup to 8 bytes; a line is joined from those and coloured through the palette with `bytes.translate`.
 - **Window:** it has its own line counter, which advances only on lines where the window was drawn. It is hidden when LCDC bit 0 is off and shifts left for WX < 7.
 - **Sprites:** up to 10 per line, chosen in OAM order. Where sprites overlap, lower X and then lower OAM index wins. The behind-background test uses the background colour number, not the shade.
 - **STAT:** the four sources are ORed into one line, and the interrupt fires on its rising edge only. LY shows the next line 4 dots early, and line 153 reads LY 0 after its first dots.
@@ -153,4 +173,4 @@ Host inputs are pinned: buttons are scripted, and the MBC3 clock is frozen. Opti
 | Line-based rendering | Mid-line raster effects are not shown |
 | No MBC1 multicart | Compilation cartridges with the multicart wiring do not run |
 | DMG only | No Game Boy Color mode; dual-mode games run in DMG mode |
-| Speed | 6 of the 11 tested games run below 60 fps in gameplay on Python 3.10 |
+| Speed | On Python 3.10, 2 of the 11 tested games run at about 60 fps in gameplay rather than above it; Python 3.11 is 1.5-1.8× faster |
