@@ -71,7 +71,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .line-h{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px 18px;align-items:baseline;margin-bottom:14px}
 .line-h b{font-size:16px}
 .line-h span{font-size:13px;color:var(--mute)}
-.rl{display:grid;grid-template-columns:repeat(15,minmax(0,1fr));gap:4px;position:relative}
+.rl{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:4px;position:relative}
 .rl a{display:grid;grid-template-rows:auto auto 92px 92px;gap:6px;text-decoration:none;color:var(--ink);text-align:center;font-size:13px;padding:4px 2px;border-radius:5px}
 .rl a:hover{background:var(--bg)}
 .rl .dot{width:18px;height:18px;border-radius:50%;margin:0 auto;border:4px solid var(--ink);background:var(--bg);position:relative;z-index:1}
@@ -127,6 +127,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
     <li><a href="#v0-9-5"><b>0.9.5</b><span>Timeline</span></a></li>
     <li class="grp">Performance</li>
     <li><a href="#v0-9-6"><b>0.9.6</b><span>Speed</span></a></li>
+    <li><a href="#v0-9-7"><b>0.9.7</b><span>Frame pacing</span></a></li>
     <li class="grp">Reference</li>
     <li><a class="t" href="#speed"><b>—</b><span>Speed, all releases</span></a></li>
     <li><a class="t" href="#method"><b>—</b><span>Verification method</span></a></li>
@@ -139,7 +140,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 <article id="overview">
   <p class="ver">Overview</p>
   <h1>From a crashing Tetris to every DMG acceptance test</h1>
-  <p class="lede">SnekBoy 0.1 ran its CPU tests but crashed Tetris, had no cartridge mappers and ran at about a tenth of full speed. Fourteen releases later, it passes all 93 DMG-relevant mooneye tests and dmg-acid2, plays every game tested, emulates 9 of 11 faster than full speed in pure Python on 3.10 and all of them on 3.11, and has a debugger that shows the game's code, data and timing as it runs.</p>
+  <p class="lede">SnekBoy 0.1 ran its CPU tests but crashed Tetris, had no cartridge mappers and ran at about a tenth of full speed. Fifteen releases later, it passes all 93 DMG-relevant mooneye tests and dmg-acid2, plays every game tested, emulates 9 of 11 faster than full speed in pure Python on 3.10 and all of them on 3.11, and has a debugger that shows the game's code, data and timing as it runs.</p>
   <p>This logbook records each release: the state of the emulator at the time, what was wrong, how each problem was diagnosed, why the fix matches the hardware, and how the result was verified. It is written for readers who want to learn how the Game Boy works, and how an emulator is checked, from the problems this one actually had.</p>
 
   <div class="line" aria-label="Release line">
@@ -157,7 +158,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
     <thead><tr><th>Release</th><th>Theme</th><th class="n">Blargg /33</th><th class="n">mooneye /111</th><th class="n">Unit tests</th><th class="n">Tetris fps</th></tr></thead>
     <tbody id="ovt"></tbody>
   </table></div>
-  <p class="mono" style="font-size:13px;color:var(--mute)">Blargg: the 33 non-sound ROMs. Tetris fps: first 360 frames on Python 3.10, measured by a harness without the window and without frame pacing; the window itself is paced to about 62 frames per second (see <a href="#speed">Speed, all releases</a>). Releases 0.5 and 0.6 were not benchmarked; they did not target speed.</p>
+  <p class="mono" style="font-size:13px;color:var(--mute)">Blargg: the 33 non-sound ROMs. Tetris fps: first 360 frames on Python 3.10, measured by a harness without the window and without frame pacing; the window itself is paced to 59.73 frames per second since 0.9.7, about 62 before (see <a href="#speed">Speed, all releases</a>). Releases 0.5 and 0.6 were not benchmarked; they did not target speed.</p>
 
   <h2>How to read an entry</h2>
   <ul>
@@ -824,7 +825,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
     <tr><td>Pokémon Red</td><td class="n">52</td><td class="n"><b>60</b></td><td class="n">98</td></tr>
     <tr><td>Pokémon Gold</td><td class="n">52-55</td><td class="n"><b>58-63</b></td><td class="n">99</td></tr>
   </tbody></table></div>
-  <p>Uncapped benchmark: in the window every game is paced to about 62 frames per second, and the higher numbers mean spare time per frame (see <a href="#speed">What the numbers mean</a>). Ranges are two runs, alternating versions on an idle machine. The two games left at about 60 on Python 3.10 spend their time in ordinary work, not in waiting.</p>
+  <p>Uncapped benchmark: in the window every game was paced to about 62 frames per second (59.73 since 0.9.7), and the higher numbers mean spare time per frame (see <a href="#speed">What the numbers mean</a>). Ranges are two runs, alternating versions on an idle machine. The two games left at about 60 on Python 3.10 spend their time in ordinary work, not in waiting.</p>
   <div class="note"><h4>Game Boy note: two ways to wait for the next frame</h4><p>A game draws during VBlank, about 1.1 ms of the 16.7 ms frame, and must then wait. <code>HALT</code> stops the CPU until an interrupt; many games instead let the VBlank handler set a flag in RAM and loop on it. On the hardware the two cost the same: nothing else is happening. In an emulator the loop is the expensive one, since every pass is executed. The skip makes the loop as cheap as <code>HALT</code>, which SnekBoy has skipped since 0.9.</p></div>
   <h2>Verification</h2>
   <ul>
@@ -834,6 +835,44 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
     <li>Twenty-two planted bugs, among them ignoring a pending request, LYC 0 one M-cycle late and the palette reversed, each made a test fail. Three first survived because the tests didn't reach the HBlank and LYC 0 rules; the tests were extended until they did. Three others changed nothing and were confirmed equivalent.</li>
   </ul>
   <div class="take"><h3>Takeaway</h3><p>Count what the program does before optimising how the emulator does it. A loop that waits is the cheapest code on the hardware and the most expensive in an emulator. And removing one limit can expose a cost the limit was hiding: measure every game again, not only the ones the change was for.</p></div>
+</article>
+
+<!-- ============================================================ 0.9.7 -->
+<article id="v0-9-7">
+  <p class="ver">0.9.7 · PR #18 · Frame pacing</p>
+  <h1>59.73 frames per second, not 62</h1>
+  <p class="lede">Testing 0.9.6 by hand, the games on screen ran "slightly above 60". They did: the window showed about 62 frames per second, and a Game Boy shows 59.73. Every game had been running about 4% fast.</p>
+  <div class="figs">
+    <div class="fig-n"><b>59.71</b><span>frames per second in the window (was 62.2)</span></div>
+    <div class="fig-n"><b>59.73</b><span>the hardware's rate</span></div>
+    <div class="fig-n"><b>0</b><span>changed emulation results</span></div>
+  </div>
+  <div class="note"><h4>Game Boy note: where 59.73 comes from</h4><p>The PPU draws 154 lines per frame (144 visible, 10 of VBlank), and each line takes 456 dots of the 4,194,304 Hz clock. One frame is 154 × 456 = 70,224 cycles, so there are 4,194,304 / 70,224 = 59.7275 frames per second, 16.7427 ms each. The game, the music and every timer in it are built around that rate. An emulator that shows frames faster plays everything faster: at 62 frames per second, game logic and in-game clocks run 4% fast, and so would music once there is sound.</p></div>
+  <h2>Diagnosis</h2>
+  <div class="fix"><h3>The frame limiter waited whole milliseconds</h3><dl>
+    <dt>Symptom</dt><dd>The fps readout showed about 62, never 60, in games that have time to spare.</dd>
+    <dt>Measurement</dt><dd>A loop that only calls pygame's <code>Clock.tick(60)</code>, with no emulation at all, ran at 62.2 frames per second.</dd>
+    <dt>Cause</dt><dd><code>Clock.tick(framerate)</code> converts the frame time to whole milliseconds: 1000 / 60 = 16.67 becomes 16, and 1000 / 16 = 62.5. Passing 59.73 would not help: 16.74 also becomes 16.</dd>
+  </dl></div>
+  <h2>Design</h2>
+  <div class="fix"><h3>A deadline that advances by exactly one frame</h3><dl>
+    <dt>Idea</dt><dd><code>FramePacer</code> in <code>src/pacing.py</code> keeps the time at which the next frame is due. After each frame is shown, it sleeps until that deadline, then moves the deadline on by exactly 70,224 / 4,194,304 s.</dd>
+    <dt>Why it is exact on average</dt><dd>A sleep always wakes a little late, by a fraction of a millisecond on Linux and up to a millisecond or more on other systems. If the next frame were timed from the moment of waking, every late wake-up would add up, which is the drift a naive limiter has. Here the next deadline is counted from the previous <i>deadline</i>, so a late wake-up only shortens the following wait. No frame starts early, none starts more than one wake-up error late, and over any stretch the rate is the hardware's.</dd>
+    <dt>Falling behind</dt><dd>If a game can't keep up, the deadlines are already past and the pacer doesn't sleep at all: the game runs as fast as it can, as before. If a frame ends more than 0.1 s after its deadline (the host stalled, a window was dragged), the pacer starts again from now. Otherwise it would run the missed frames back to back to catch up, and the game would visibly rush.</dd>
+    <dt>Rejected</dt><dd>Busy-waiting until the deadline is more precise but keeps one CPU core at 100% while idle, for an error the deadline scheme already removes on average.</dd>
+  </dl></div>
+  <div class="fix"><h3>An honest readout</h3><dl>
+    <dt>Change</dt><dd>The fps shown in the console and the debugger is the number of frames over the time of the last 60 frame starts. It is the rate frames actually reach the screen, not an estimate.</dd>
+  </dl></div>
+  <p>When audio arrives (0.9.10), sound must play at exactly the rate it is generated, or the buffer runs dry or overflows. Pacing to the hardware's real rate first means the audio work starts from emulated time and real time agreeing.</p>
+  <h2>Verification</h2>
+  <ul>
+    <li>Unit tests on a simulated clock whose every sleep wakes up to 3 ms late: over 3,000 frames the rate is 59.7275 ± 0.01, no frame starts early, and none drifts more than one wake-up error. Separate tests for a slow game (never sleeps), a long stall (no burst afterwards), a short delay (made up, so the average stays exact) and the readout. One test uses the real clock.</li>
+    <li>Four planted bugs each made a test fail: timing the next frame from the wake-up, catching up after any stall, a 1/60 s period, and the readout counting one frame too many.</li>
+    <li>The real window loop, run with SDL's dummy video driver: 59.71 frames per second over 540 frames.</li>
+    <li>Emulation code untouched; all 432 unit tests pass.</li>
+  </ul>
+  <div class="take"><h3>Takeaway</h3><p>Check what a library call actually does with its argument. <code>tick(60)</code> reads as "60 frames per second" and is 62.5. A rate is kept exactly by counting deadlines from deadlines, never from when a wait happened to end.</p></div>
 </article>
 
 <!-- ============================================================ SPEED -->
@@ -848,7 +887,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
   </div>
 
   <h2>What the numbers mean</h2>
-  <div class="note"><h4>Benchmark speed is not the speed on screen</h4><p>All figures here come from a harness that runs the emulator <i>without frame pacing</i>: it emulates a frame, converts it for the display (with SDL's dummy video driver, so nothing is shown) and goes straight on to the next. The result says how fast emulation <i>could</i> run on that machine. The window never runs faster than its pacing: it calls pygame's <code>Clock.tick(60)</code>, which waits whole milliseconds (16 ms), so the window runs at about 62 frames per second (62.2 measured). The real Game Boy shows 4,194,304 / 70,224 = 59.73 frames per second. So a game benchmarked at 132 fps plays at about 62 in the window, with about half of each frame's time to spare; a game benchmarked at 50 visibly slows down. Above about 62, a higher number means headroom, not a faster game.</p></div>
+  <div class="note"><h4>Benchmark speed is not the speed on screen</h4><p>All figures here come from a harness that runs the emulator <i>without frame pacing</i>: it emulates a frame, converts it for the display (with SDL's dummy video driver, so nothing is shown) and goes straight on to the next. The result says how fast emulation <i>could</i> run on that machine. The window never runs faster than its pacing. Since 0.9.7 that is the real Game Boy's 4,194,304 / 70,224 = 59.73 frames per second; until 0.9.6 pygame's <code>Clock.tick(60)</code> gave about 62 (see <a href="#v0-9-7">0.9.7</a>). So a game benchmarked at 132 fps plays at 59.73 in the window, with more than half of each frame's time to spare; a game benchmarked at 50 visibly slows down. Above 59.73, a higher number means headroom, not a faster game.</p></div>
   <p>Two benchmarks are used. Until 0.9.1, the first 360 frames of each game (mostly intros and title screens). From 0.9.2, also frames 700 to 1200 after scripted Start and A presses, in gameplay, because intros turned out to be much cheaper than play (Pokémon Red: 83 against 45 fps). Run-to-run noise is about ±5%; versions are compared in alternating runs on an idle machine. Everything is single-threaded CPython 3.10 unless marked 3.11.</p>
   <div class="scroll"><table><thead><tr><th>Release</th><th>Main change</th><th class="n">Tetris, first 360 frames</th><th class="n">Tetris, gameplay</th></tr></thead><tbody>
     <tr><td>0.3</td><td>(before any speed work)</td><td class="n">4.5</td><td class="n">—</td></tr>
@@ -1006,11 +1045,10 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 <article id="next">
   <p class="ver">Reference</p>
   <h1>Open problems</h1>
-  <p class="lede">What 0.9.6 does not do, and what would be needed.</p>
+  <p class="lede">What 0.9.7 does not do, and what would be needed.</p>
   <div class="scroll"><table><thead><tr><th>Item</th><th>State</th><th>What it would take</th></tr></thead><tbody>
     <tr><td>Audio (APU)</td><td>Not implemented</td><td>Four channels, the frame sequencer, and mixing to the host at a steady rate. Also costs speed.</td></tr>
     <tr><td>Speed in gameplay</td><td>2 of 11 games at about 60 fps on Python 3.10; all above 98 on 3.11</td><td>Skipping loops that wait on LY or STAT (I/O, so not covered by the RAM polling skip); a batch path for serial transfers</td></tr>
-    <tr><td>Frame pacing</td><td>The window runs at about 62 frames per second; the hardware at 59.73</td><td>Pace by elapsed time against 70,224 cycles per frame instead of <code>Clock.tick(60)</code>, which waits whole milliseconds</td></tr>
     <tr><td>OAM corruption bug</td><td>Not emulated</td><td>Corrupt OAM rows on 16-bit increments in mode 2; Blargg <code>oam_bug</code></td></tr>
     <tr><td>MBC1 multicart</td><td>Not implemented</td><td>Detect the multicart wiring and use the 4-bit bank layout</td></tr>
     <tr><td>Mid-line raster effects</td><td>Not shown; lines are drawn whole</td><td>A per-pixel or per-tile fetcher</td></tr>
@@ -1038,8 +1076,9 @@ const R=[
  ['v0-9-3','0.9.3','Debugger',26,93,'97',56.8],
  ['v0-9-4','0.9.4','Memory, video',26,93,'108',56.8],
  ['v0-9-5','0.9.5','Timeline',26,93,'124',56.8],
- ['v0-9-6','0.9.6','Speed',26,93,'421',194.0]];
-const THEME={'0.1':'First milestone','0.2':'Memory map','0.3':'Cartridge mappers','0.4':'Speed, part 1','0.5':'Interrupts and timer','0.6':'Graphics (PPU)','0.7':'Timing','0.8':'CPU speed','0.9':'Handlers, HALT skip','0.9.1':'Lazy sync','0.9.2':'Frame loop','0.9.3':'Debugger','0.9.4':'Memory and video','0.9.5':'Timeline','0.9.6':'Speed in gameplay'};
+ ['v0-9-6','0.9.6','Speed',26,93,'421',194.0],
+ ['v0-9-7','0.9.7','Pacing',26,93,'432',194.0]];
+const THEME={'0.1':'First milestone','0.2':'Memory map','0.3':'Cartridge mappers','0.4':'Speed, part 1','0.5':'Interrupts and timer','0.6':'Graphics (PPU)','0.7':'Timing','0.8':'CPU speed','0.9':'Handlers, HALT skip','0.9.1':'Lazy sync','0.9.2':'Frame loop','0.9.3':'Debugger','0.9.4':'Memory and video','0.9.5':'Timeline','0.9.6':'Speed in gameplay','0.9.7':'Frame pacing'};
 const maxM=111,maxF=60;
 document.getElementById('rl').innerHTML=R.map(r=>{
   const m=r[4]/maxM*100, f=r[6]==null?0:Math.min(r[6],maxF)/maxF*100;

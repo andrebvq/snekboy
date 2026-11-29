@@ -6,12 +6,25 @@ explains every release in depth: what was wrong, how it was diagnosed, and why e
 fix is correct.
 
 Test counts: Blargg = 33 non-sound ROMs, mooneye = 111 ROMs, unit tests = pytest.
-Speed is uncapped frames per second on Python 3.10; 60 is full speed.
+Speed is uncapped frames per second on Python 3.10; 59.73 is full speed.
+
+## 0.9.7 — Frame pacing
+
+- The window runs at the hardware's 59.73 frames per second. pygame's
+  `Clock.tick(60)` waits whole milliseconds (16 ms), so until 0.9.6 the
+  window ran at about 62, 4% fast.
+- New `src/pacing.py`: each frame's deadline is the previous one plus
+  70,224 / 4,194,304 s, so late wake-ups don't add up. After a stall of
+  more than 0.1 s, pacing restarts instead of running missed frames back
+  to back.
+- The fps readout in the console and debugger is measured over the last
+  60 frames.
+- Emulation unchanged. 11 new unit tests (432).
 
 ## 0.9.6 — Speed in gameplay
 
 Uncapped gameplay speed (frames 700-1200, no frame pacing, no window) on Python 3.10, 0.9.5 → 0.9.6.
-In the window, games above about 62 fps play at the paced rate:
+In the window (0.9.6: about 62 fps; 0.9.7: 59.73), faster games play at the paced rate:
 
 | Game | 0.9.5 | 0.9.6 |
 |---|---|---|
