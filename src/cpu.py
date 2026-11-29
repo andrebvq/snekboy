@@ -11,6 +11,22 @@ from src.gameboy_doctor import create_logger_if_enabled  # Gameboy Doctor integr
 # Opcodes with no instruction on the SM83; executing one locks up the CPU.
 ILLEGAL_OPCODES = frozenset({0xD3, 0xDB, 0xDD, 0xE3, 0xE4, 0xEB, 0xEC, 0xED, 0xF4, 0xFC, 0xFD})
 
+# Polling loops (see CPU._poll_skip). A taken JR to an earlier address may close
+# one; the loop body may only use these instructions, none of which writes
+# memory or touches I/O. T-cycles of each, branches counted as not taken.
+JR_OPS = frozenset({0x18, 0x20, 0x28, 0x30, 0x38})
+_POLL_CYCLES = {0x00: 4, 0xC6: 8, 0xCE: 8, 0xD6: 8, 0xDE: 8, 0xE6: 8, 0xEE: 8, 0xF6: 8, 0xFE: 8,
+                0xF0: 12, 0xFA: 16, 0x20: 8, 0x28: 8, 0x30: 8, 0x38: 8}
+for _op in range(0x40, 0xC0):           # LD r,r' and ALU A,r without (HL)
+    if _op != 0x76 and (_op & 7) != 6 and not (0x70 <= _op <= 0x77):
+        _POLL_CYCLES[_op] = 4
+POLL_LOOP_MAX = 24                      # bytes: longer loops are not looked at
+
+
+def _ram(address):
+    """Work RAM or high RAM: only CPU writes change it."""
+    return 0xC000 <= address < 0xE000 or 0xFF80 <= address < 0xFFFF
+
 class CPU(InstructionImplementations):
     def __init__(self, memory = None):
         self.registers = Register()
@@ -45,6 +61,10 @@ class CPU(InstructionImplementations):
         self._lazy = False
         self._lag = 0
         self._budget = 0
+        # Polling loops: (head, jump) -> (code bytes, T-cycles per pass or None),
+        # and the state at the last pass through a loop head
+        self._poll_loops = {}
+        self._poll_last = None
         # Called before each instruction (or step()) of the frame loop when set;
         # used by tracing tools, since the loop does not go through step().
         self._on_instruction = None
@@ -516,24 +536,13 @@ class CPU(InstructionImplementations):
     
     def _halt_skip(self, deadline: int) -> int:
         """M-cycles a halted CPU can advance in one go with the same result as
-        stepping one M-cycle at a time: up to the next PPU event, the M-cycle
-        where TIMA overflows, or the deadline, whichever comes first. While
-        DMA, a serial transfer or a TIMA reload is in progress, or an
-        interrupt is already pending, it stays at 1."""
-        d = self.memory._data
-        if (self.memory._dma_busy or self._serial_bits or self._timer_overflow_cycles
-                or self._tima_reloaded or d[0xFFFF] & d[0xFF0F] & 0x1F):
-            return 1
+        stepping one M-cycle at a time: up to the first event that could
+        request an interrupt enabled in IE (see _poll_horizon), or the
+        deadline, whichever comes first. While DMA, a serial transfer or a
+        TIMA reload is in progress, or an interrupt is already pending, it
+        stays at 1."""
         m = (deadline - self.total_cycles + 3) >> 2          # M-cycles left to the deadline
-        dots = self.ppu.dots_to_next_event()
-        if dots is not None:
-            m = min(m, (dots + 3) >> 2)
-        tac = d[0xFF07]
-        if tac & 0x04:
-            shift = (10, 4, 6, 8)[tac & 0x03]                 # selected bit + 1
-            c = self._system_counter
-            overflow_at = ((c >> shift) + 256 - d[0xFF05]) << shift
-            m = min(m, (overflow_at - c + 3) >> 2)
+        m = min(m, (self._poll_horizon(wake=True) + 3) >> 2)
         return m if m > 1 else 1
 
     def run_until_cycle(self, target: int) -> None:
@@ -568,10 +577,11 @@ class CPU(InstructionImplementations):
         illegal = ILLEGAL_OPCODES
         step = self.step
         hook = self._on_instruction
+        jr_ops = JR_OPS
         while self.total_cycles < target:
             if hook is not None and not self.halted:
                 hook()
-            pc = regs._pc
+            pc = ipc = regs._pc
             if (self.halted or self.locked or self.stopped or self._halt_bug_active
                     or mem._dma_busy
                     or not (0x0100 <= pc < 0x8000 or 0xC000 <= pc < 0xE000 or 0xFF80 <= pc)
@@ -645,6 +655,126 @@ class CPU(InstructionImplementations):
                 if self._budget <= 0:
                     self._budget = self._sync_budget()
             self.total_cycles += cycles
+            if opcode in jr_ops and regs._pc < ipc and hook is None:
+                self._poll_skip(regs._pc, ipc, target)
+
+    def _poll_loop(self, head: int, jump: int):
+        """T-cycles of one pass through head..jump (the JR back to head), with
+        any branch inside not taken, or None if the code is not a polling loop:
+        only register operations, CP/AND/BIT-style tests, loads from fixed
+        work/high RAM addresses, and branches that leave forward or go back to
+        head."""
+        d = self.memory._data
+        a, total = head, 0
+        while a < jump:
+            op = d[a]
+            if op == 0xCB:
+                cb = d[a + 1]
+                if not (0x40 <= cb < 0x80) or (cb & 7) == 6:   # BIT n,r only
+                    return None
+                total, a = total + 8, a + 2
+                continue
+            cycles = _POLL_CYCLES.get(op)
+            if cycles is None:
+                return None
+            if op == 0xF0 and not _ram(0xFF00 + d[a + 1]):
+                return None
+            if op == 0xFA and not _ram(d[a + 1] | (d[a + 2] << 8)):
+                return None
+            size = 3 if op == 0xFA else 2 if op in (0xF0, 0x20, 0x28, 0x30, 0x38) or 0xC6 <= op else 1
+            if op in (0x20, 0x28, 0x30, 0x38):
+                dest = (a + 2 + ((d[a + 1] ^ 0x80) - 0x80)) & 0xFFFF
+                if dest != head and dest <= jump + 1:
+                    return None
+            total, a = total + cycles, a + size
+        return total + 12 if a == jump else None
+
+    def _poll_skip(self, head: int, jump: int, target: int) -> None:
+        """Skip passes through a polling loop that can't end before an interrupt.
+
+        Called when a taken JR at `jump` went back to `head`. If the last pass
+        through this loop (from head back to head) took exactly one pass's
+        cycles and left every register and flag as it found them, then the
+        loop has reached a fixed point: it reads the same RAM, which only the
+        CPU itself can change, and so repeats identically until an interrupt
+        is dispatched. That can't happen before _poll_horizon(). The passes
+        up to that point, or up to the frame's end, are skipped, and the timer
+        and PPU are advanced by their cycles as if they had been executed."""
+        key = (head, jump)
+        d = self.memory._data
+        info = self._poll_loops.get(key)
+        code = bytes(d[head:jump + 2])
+        if info is None or info[0] != code:
+            if jump - head > POLL_LOOP_MAX:
+                return
+            info = self._poll_loops[key] = (code, self._poll_loop(head, jump))
+        length = info[1]
+        if length is None:
+            return
+        r = self.registers
+        state = (key, r._a, r._flags.f, r._b, r._c, r._d, r._e, r._h, r._l, r._sp, self.ime)
+        now = self.total_cycles
+        last = self._poll_last
+        self._poll_last = (state, now)
+        if last is None or last[0] != state or now - last[1] != length:
+            return
+        horizon = self._poll_horizon()
+        passes = min((horizon - 1 - self._lag) // length, (target - now) // length)
+        if passes > 0:
+            t = passes * length
+            self.total_cycles = now + t
+            self._lag += t
+            self._settle_lag()          # the timer and PPU catch up in one go
+            self._synced = self._acc
+            self._poll_last = (state, now + t)
+
+    def _poll_horizon(self, wake=False) -> int:
+        """T-cycles, from where the timer and PPU are now, before anything
+        could interrupt a polling loop: the next event that can request an
+        interrupt the CPU would dispatch (IME set and enabled in IE). Events
+        that request nothing dispatchable (mode changes with no STAT source
+        enabled, VBlank with its interrupt off) don't count: the timer and PPU
+        can be advanced through them in one batch with the same result. Zero
+        while OAM DMA, a serial transfer or a TIMA reload is in progress."""
+        if (self.memory._dma_busy or self._serial_bits or self._timer_overflow_cycles
+                or self._tima_reloaded):
+            return 0
+        d = self.memory._data
+        if d[0xFFFF] & d[0xFF0F] & 0x1F:
+            return 0                    # requested during the last instruction: due now
+        # A halted CPU wakes on any enabled request; a running one is only
+        # interrupted when IME is set
+        enabled = d[0xFFFF] & 0x1F if (self.ime or wake) else 0
+        horizon = 1 << 30
+        ppu = self.ppu
+        dots = ppu.dots_to_next_event()
+        if dots == 0:
+            return 0                    # an LCD switch is still to be processed
+        if dots is not None:
+            sources = d[0xFF41] & 0x78 if enabled & 0x02 else 0
+            if sources == 0x40:         # only LY=LYC: the line rises where LY becomes LYC
+                lyc = d[0xFF45]
+                if lyc <= 153:
+                    # LY becomes LYC as that line starts; LY becomes 0 at line 153, dot 4
+                    at = 153 * 456 + 4 if lyc == 0 else lyc * 456
+                    horizon = (at - ppu.ly * 456 - ppu.cycle_counter) % (154 * 456)
+                    if horizon == 0:
+                        return 0
+            elif sources:
+                horizon = dots          # a mode source is on: every event counts
+            if enabled & 0x01:
+                ly = ppu.ly
+                to_vblank = (143 - ly) * 456 + 456 - ppu.cycle_counter
+                if ly >= 144:
+                    to_vblank += 154 * 456
+                horizon = min(horizon, to_vblank)
+        tac = d[0xFF07]
+        if enabled & 0x04 and tac & 0x04:
+            shift = (10, 4, 6, 8)[tac & 0x03]
+            c = self._system_counter
+            overflow_at = ((c >> shift) + 256 - d[0xFF05]) << shift
+            horizon = min(horizon, ((overflow_at - c + 3) >> 2) << 2)
+        return horizon
 
     def run_until(self, max_cycles: int) -> None:
         """Run CPU for a specified number of cycles"""

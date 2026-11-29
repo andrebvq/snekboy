@@ -32,6 +32,18 @@ TILE_ROW = tuple(
     tuple((((b2 >> bit) & 1) << 1) | ((b1 >> bit) & 1) for bit in range(7, -1, -1))
     for b1 in range(256) for b2 in range(256)
 )
+# The same rows as bytes, so a line is built with one join and coloured with
+# one bytes.translate (both run in C).
+TILE_ROW_BYTES = tuple(bytes(row) for row in TILE_ROW)
+_PALETTES = {}
+
+
+def palette_table(value: int) -> bytes:
+    """Translation table: colour number (0-3) -> shade, for palette byte `value`."""
+    table = _PALETTES.get(value)
+    if table is None:
+        table = _PALETTES[value] = bytes([(value >> (2 * c)) & 3 for c in range(4)] + [0] * 252)
+    return table
 
 
 class PPU:
@@ -71,7 +83,7 @@ class PPU:
                               for _ in range(self.SCREEN_HEIGHT)]
         # Colour numbers (before the palette) of the BG/window on the line being
         # drawn; sprite-behind-background priority tests these, not shades.
-        self._bg_index = [0] * self.SCREEN_WIDTH
+        self._bg_index = bytearray(self.SCREEN_WIDTH)
 
         self._reset_state()
         self._init_registers()
@@ -367,22 +379,20 @@ class PPU:
         return penalty
 
     def _tile_line_pixels(self, d, map_row: int, first_col: int, tiles: int,
-                          signed: bool, tile_line: int) -> list:
+                          signed: bool, tile_line: int) -> bytes:
         """Colour numbers for `tiles` consecutive tiles of one tile-map row.
 
         The PPU reads VRAM directly: CPU access rules don't apply to it.
         """
-        pixels = []
-        line_offset = tile_line * 2
-        for i in range(tiles):
-            tile_num = d[map_row + ((first_col + i) & 31)]
-            if signed:
-                # Signed tile numbers (-128..127) relative to 0x9000
-                addr = 0x9000 + ((tile_num ^ 0x80) - 0x80) * 16 + line_offset
-            else:
-                addr = 0x8000 + tile_num * 16 + line_offset
-            pixels.extend(TILE_ROW[(d[addr] << 8) | d[addr + 1]])
-        return pixels
+        rows = TILE_ROW_BYTES
+        if signed:
+            # Signed tile numbers (-128..127) relative to 0x9000
+            base = 0x9000 + tile_line * 2
+            addrs = [base + ((d[map_row + ((first_col + i) & 31)] ^ 0x80) - 0x80) * 16 for i in range(tiles)]
+        else:
+            base = 0x8000 + tile_line * 2
+            addrs = [base + d[map_row + ((first_col + i) & 31)] * 16 for i in range(tiles)]
+        return b"".join([rows[(d[a] << 8) | d[a + 1]] for a in addrs])
 
     def _render_background_scanline(self, ly: int, lcdc: int):
         """
@@ -398,15 +408,12 @@ class PPU:
         if not (lcdc & 0x01):
             # Background disabled - render blank line
             row[:] = [0] * self.SCREEN_WIDTH
-            self._bg_index = [0] * self.SCREEN_WIDTH
+            self._bg_index = bytearray(self.SCREEN_WIDTH)
             return
 
         d = self.memory._data
         scy = d[0xFF42]
         scx = d[0xFF43]
-        bgp = d[0xFF47]
-        palette = [(bgp >> (i * 2)) & 0x03 for i in range(4)]
-
         # Background tile map: bit 3 of LCDC (0 = 0x9800, 1 = 0x9C00)
         tile_map_base = 0x9C00 if (lcdc & 0x08) else 0x9800
         # Tile data: bit 4 of LCDC (0 = signed from 0x9000, 1 = unsigned from 0x8000)
@@ -420,8 +427,8 @@ class PPU:
         pixels = self._tile_line_pixels(d, map_row, scx >> 3, 21, signed, y_pos & 7)
         fine_x = scx & 7
         index = pixels[fine_x:fine_x + self.SCREEN_WIDTH]
-        self._bg_index = index
-        row[:] = [palette[c] for c in index]
+        self._bg_index = bytearray(index)
+        row[:] = index.translate(palette_table(d[0xFF47]))
 
     def _render_window_scanline(self, ly: int, lcdc: int):
         """
@@ -454,14 +461,12 @@ class PPU:
         skip = x_start - (wx - 7)
         width = self.SCREEN_WIDTH - x_start
 
-        bgp = d[0xFF47]  # window uses the background palette
-        palette = [(bgp >> (i * 2)) & 0x03 for i in range(4)]
         map_row = tile_map_base + (window_y >> 3) * 32
         pixels = self._tile_line_pixels(d, map_row, 0, (skip + width + 7) >> 3, signed, window_y & 7)
         pixels = pixels[skip:skip + width]
 
         # Window overwrites background
-        self.screen_buffer[ly][x_start:] = [palette[c] for c in pixels]
+        self.screen_buffer[ly][x_start:] = pixels.translate(palette_table(d[0xFF47]))   # BG palette
         self._bg_index[x_start:] = pixels
         return True
 
@@ -526,17 +531,17 @@ class PPU:
             pixels = TILE_ROW[(d[tile_addr] << 8) | d[tile_addr + 1]]
             if flags & 0x20:                      # X flip
                 pixels = pixels[::-1]
-            palette = d[0xFF49] if flags & 0x10 else d[0xFF48]
+            shade = palette_table(d[0xFF49] if flags & 0x10 else d[0xFF48])
             behind = flags & 0x80                 # behind BG colours 1-3
 
-            for k in range(8):
-                x = x0 + k
-                if 0 <= x < self.SCREEN_WIDTH and not taken[x]:
-                    c = pixels[k]
-                    if c:                         # colour 0 is transparent
+            for k in range(-x0 if x0 < 0 else 0, self.SCREEN_WIDTH - x0 if x0 > self.SCREEN_WIDTH - 8 else 8):
+                c = pixels[k]
+                if c:                             # colour 0 is transparent
+                    x = x0 + k
+                    if not taken[x]:
                         taken[x] = True
                         if not (behind and bg[x]):
-                            row[x] = (palette >> (c * 2)) & 0x03
+                            row[x] = shade[c]
         # Calibrated against mooneye intr_2_mode0_timing_sprites (DMG data): seen
         # at this emulator's 4-dot resolution, the stall ends 3 dots earlier.
         return max(0, penalty - 3)
