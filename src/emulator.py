@@ -13,9 +13,8 @@ import time
 class Emulator:
     """Game Boy Emulator with display"""
 
-    # CPU cycles per frame at 60 FPS
-    # CPU runs at 4194304 Hz, display at ~59.7 FPS
-    # 4194304 / 59.7 ≈ 70224 cycles per frame
+    # CPU cycles per frame: 154 lines of 456 dots. At 4,194,304 Hz that is
+    # 59.73 frames per second, the rate the window is paced to
     CYCLES_PER_FRAME = 70224
 
     def __init__(self, rom_path=None, enable_tracing=True, trace_file="tracing/tracing.txt"):
@@ -194,7 +193,7 @@ class Emulator:
             screen_buffer = self.cpu.ppu.get_screen_buffer()
             self.display.render(screen_buffer)
 
-            # Limit to 60 FPS
+            # Wait for the next frame: 59.73 per second, as on the hardware
             self.display.limit_fps()
 
             # The debugger redraws every other frame while the game runs (its
