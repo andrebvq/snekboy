@@ -4,7 +4,7 @@
 
 ```bash
 pip install pytest
-python -m pytest tests                 # all 421 unit tests, about two minutes
+python -m pytest tests                 # all 432 unit tests, about two minutes
 python -m pytest tests/test_ppu.py -q  # one file
 python tests/run_all_test_roms.py      # Blargg ROMs from test_roms/
 ```
@@ -31,6 +31,7 @@ python tests/run_all_test_roms.py      # Blargg ROMs from test_roms/
 | `test_debugger.py` | 33 | Disassembler against the opcode tables; breakpoints and write breakpoints stop in the exact state plain stepping reaches; resuming, single steps and line steps; an open debugger doesn't change emulation; the background map and sprite images against the PPU's own drawing; the memory view against the CPU's reads; the window's tabs, clicks, typing and close (headless) |
 | `test_timeline.py` | 16 | A captured frame leaves the machine exactly as a plain run does, and existing wrappers are put back; the PPU modes of every line and the drawing lengths against the PPU's own; I/O reads at the same line and dot as in a plain run; blocked VRAM reads; the STAT interrupt and LY=LYC at the LYC line; the Timeline tab (headless) |
 | `test_display.py` | 2 | Palette shades and palette switching |
+| `test_pacing.py` | 11 | Frame pacing on a simulated clock: the hardware's rate however late each sleep wakes, a slow game runs unpaced, no burst of frames after a stall, short delays made up, the fps readout; one check on the real clock |
 | `test_joypad.py` | script | P1 group selection and button bits; its checks run when pytest imports it |
 
 ### Differential tests and planted bugs

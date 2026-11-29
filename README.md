@@ -19,7 +19,7 @@ The project is a learning exercise in hardware emulation: it aims to be correct 
 | Other hardware | Timer with all edge cases tested by mooneye; OAM DMA; serial port timing (no link partner); joypad |
 | Not implemented | Audio (APU), the DMG OAM corruption bug, MBC1 multicart, Game Boy Color |
 | Debugger | Optional window (`D` key): live disassembly, registers, stack, decoded I/O registers; memory view; tiles, background map and sprites; pause, single-step, code and write breakpoints |
-| Speed | Uncapped, 9 of the 11 commercial games tested emulate faster than the hardware in gameplay on Python 3.10, the other two at about full speed; on Python 3.11 all 11 have room to spare. The window is paced to about 62 fps |
+| Speed | Uncapped, 9 of the 11 commercial games tested emulate faster than the hardware in gameplay on Python 3.10, the other two at about full speed; on Python 3.11 all 11 have room to spare. The window is paced to the hardware's 59.73 fps |
 
 ## Quick start
 
@@ -62,6 +62,7 @@ snekboy/
 │   ├── ppu.py                # PPU: modes, STAT line, background, window, sprites
 │   ├── joypad.py             # P1 register and joypad interrupt
 │   ├── display.py            # pygame window, palettes, keyboard
+│   ├── pacing.py             # frame pacing at 59.73 frames per second
 │   ├── debugger/             # debugger: recorder, breakpoints, disassembler, I/O decoder, window
 │   ├── tracer.py             # trace file writer
 │   ├── gameboy_doctor.py     # Gameboy Doctor log output
@@ -77,7 +78,7 @@ snekboy/
 
 ### How a frame runs
 
-The window loop asks the CPU to run 70,224 T-cycles, one frame, with `cpu.run_until_cycle()`. That loop runs instructions through a dispatch table built at start-up. The timer and PPU are brought up to date only when something could observe them: an I/O or video-memory access, a point where an interrupt could be raised, or the end of the frame. A halted CPU, or one polling RAM in a loop for the next frame, skips ahead to the next point where an interrupt it would act on could be requested. The PPU draws each line into a buffer, and the frame is shown and paced with `pygame.time.Clock.tick(60)`, which gives about 62 fps (the hardware runs at 59.73). [docs/architecture.md](docs/architecture.md) describes each part.
+The window loop asks the CPU to run 70,224 T-cycles, one frame, with `cpu.run_until_cycle()`. That loop runs instructions through a dispatch table built at start-up. The timer and PPU are brought up to date only when something could observe them: an I/O or video-memory access, a point where an interrupt could be raised, or the end of the frame. A halted CPU, or one polling RAM in a loop for the next frame, skips ahead to the next point where an interrupt it would act on could be requested. The PPU draws each line into a buffer, and the frame is shown and paced to the hardware's 59.73 frames per second (`src/pacing.py`). [docs/architecture.md](docs/architecture.md) describes each part.
 
 ## Accuracy
 
@@ -89,13 +90,13 @@ The window loop asks the CPU to run 70,224 T-cycles, one frame, with `cpu.run_un
 | Blargg `oam_bug` | 3 / 9 | The DMG OAM corruption bug is not emulated |
 | mooneye-test-suite (DMG-relevant set) | 93 / 111 | Every failure targets another model (DMG0, MGB, SGB, CGB, AGB) or the MBC1 multicart |
 | dmg-acid2 | exact | 0 wrong pixels against the reference image |
-| Unit tests (pytest) | 421 / 421 | — |
+| Unit tests (pytest) | 432 / 432 | — |
 
 Blargg's sound tests are excluded, since there is no APU. The mooneye ROMs are not included in this repository.
 
 ### Speed
 
-Measured by a harness on a set of 11 commercial games covering every supported mapper: frames 700-1200 after scripted Start and A presses, with no frame pacing and no window shown. The numbers say how fast emulation could run. In the window, every game that measures above about 62 plays at the paced rate, and the rest is spare time.
+Measured by a harness on a set of 11 commercial games covering every supported mapper: frames 700-1200 after scripted Start and A presses, with no frame pacing and no window shown. The numbers say how fast emulation could run. In the window, every game that measures above 59.73 plays at exactly the hardware's rate, and the rest is spare time.
 
 | Python | Uncapped gameplay fps | Faster than full speed |
 |---|---|---|
@@ -108,7 +109,7 @@ Python 3.11 runs SnekBoy 1.5-1.8× faster than 3.10 and is recommended. Games th
 
 ```bash
 pip install pytest
-python -m pytest tests            # 421 unit tests, about two minutes
+python -m pytest tests            # 432 unit tests, about two minutes
 python tests/run_all_test_roms.py # Blargg ROMs from test_roms/, reported through the serial port
 ```
 
@@ -150,7 +151,7 @@ A code breakpoint stops the game just before that instruction runs; a write brea
 
 | Document | Contents |
 |---|---|
-| [Developer's Logbook](docs/developer_logbook.html) | Every release from 0.1 to 0.9.6: the state of the emulator, the problems and their diagnosis, each fix with the hardware behaviour behind it, and how it was verified. Open it in a browser. |
+| [Developer's Logbook](docs/developer_logbook.html) | Every release from 0.1 to 0.9.7: the state of the emulator, the problems and their diagnosis, each fix with the hardware behaviour behind it, and how it was verified. Open it in a browser. |
 | [docs/architecture.md](docs/architecture.md) | How the emulator is built: components, timing model, frame loop, optimisations |
 | [docs/gameboy_reference.md](docs/gameboy_reference.md) | Compact Game Boy hardware reference: memory map, registers, timings |
 | [docs/opcode_reference.md](docs/opcode_reference.md) | Instruction groups with cycles and flag effects |
@@ -160,7 +161,7 @@ A code breakpoint stops the game just before that instruction runs; a write brea
 
 ## Versioning
 
-**Current version: 0.9.6 (Speed in gameplay).** Uncapped gameplay speed is 13-143% higher on Python 3.10: a loop that polls RAM for the next frame is skipped up to the next interrupt it could be waiting for, HALT skips past events that can't wake the CPU, and lines are drawn with byte operations. Emulation is unchanged: every executed instruction, state and screen of 12 games is identical to 0.9.5.
+**Current version: 0.9.7 (Frame pacing).** The window now runs at the Game Boy's own 59.73 frames per second. Until 0.9.6 it ran at about 62, 4% fast, because pygame's frame limiter waits whole milliseconds. Emulation itself is unchanged.
 
 Releases are numbered 0.x while features and accuracy are being built. From 0.9 onwards, performance and polish releases are numbered 0.9.1, 0.9.2 and so on until 1.0. Each release is a tagged merge of one pull request. [CHANGELOG.md](CHANGELOG.md) lists every release, and the [Developer's Logbook](docs/developer_logbook.html) explains each one in depth.
 

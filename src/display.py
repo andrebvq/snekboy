@@ -8,6 +8,7 @@ import pygame
 import sys
 from src.version import __version__
 from itertools import chain
+from src.pacing import FramePacer
 
 class Display:
     """Display window for Game Boy emulator"""
@@ -61,9 +62,8 @@ class Display:
         # first and returns True for those it used (clicks, typing)
         self.event_filter = None
 
-        # Frame timing
-        self.clock = pygame.time.Clock()
-        self.target_fps = 60  # Game Boy runs at ~59.7 FPS
+        # Frame timing: the hardware's 59.73 frames per second (see src/pacing.py)
+        self.pacer = FramePacer()
 
     def set_palette(self, name):
         """Switch to the named palette."""
@@ -166,12 +166,12 @@ class Display:
         return True
 
     def limit_fps(self):
-        """Limit frame rate to target FPS"""
-        self.clock.tick(self.target_fps)
+        """Wait until the next frame is due, at the hardware's frame rate."""
+        self.pacer.wait()
 
     def get_fps(self):
-        """Get current FPS"""
-        return self.clock.get_fps()
+        """Frames per second shown over the last 60 frames."""
+        return self.pacer.fps()
 
     def close(self):
         """Close display and quit pygame"""
