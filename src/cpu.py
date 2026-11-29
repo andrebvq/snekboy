@@ -768,12 +768,16 @@ class CPU(InstructionImplementations):
                 if ly >= 144:
                     to_vblank += 154 * 456
                 horizon = min(horizon, to_vblank)
+        # Stop one M-cycle short of a TIMA overflow, whether or not its
+        # interrupt is enabled (the request comes one M-cycle after the
+        # overflow, when TIMA reloads). A batch that contained the overflow
+        # would be handled exactly, but M-cycle by M-cycle: slow when long.
         tac = d[0xFF07]
-        if enabled & 0x04 and tac & 0x04:
+        if tac & 0x04:
             shift = (10, 4, 6, 8)[tac & 0x03]
             c = self._system_counter
             overflow_at = ((c >> shift) + 256 - d[0xFF05]) << shift
-            horizon = min(horizon, ((overflow_at - c + 3) >> 2) << 2)
+            horizon = min(horizon, max(0, (((overflow_at - c + 3) >> 2) << 2) - 4))
         return horizon
 
     def run_until(self, max_cycles: int) -> None:
