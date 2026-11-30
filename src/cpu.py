@@ -4,7 +4,7 @@ from src.memory import Memory
 from src.opcodes import OPCODES, CB_OPCODES
 from src.instructions_impl import InstructionImplementations
 from src.cpu_decoder import InstructionType, decode_instruction_params, decode_cb_instruction
-from src.ppu import PPU
+from src.ppu import PPU, corrupt_oam, OAM_WRITE, OAM_READ, OAM_READ_INC
 from src import fast_ops
 from src.gameboy_doctor import create_logger_if_enabled  # Gameboy Doctor integration
 
@@ -63,6 +63,7 @@ class CPU(InstructionImplementations):
         self._budget = 0
         # Polling loops: (head, jump) -> (code bytes, T-cycles per pass or None),
         # and the state at the last pass through a loop head
+        self._oam_inc = False   # the next read shares its M-cycle with a 16-bit increment
         self._poll_loops = {}
         self._poll_last = None
         # Called before each instruction (or step()) of the frame loop when set;
@@ -179,7 +180,9 @@ class CPU(InstructionImplementations):
         self.halted = False
 
         pc = self.registers._pc
-        self._acc += 8                      # two internal cycles
+        self._acc += 4                      # two internal cycles; SP is decremented in the second
+        self._oam_idu(self.registers._sp)
+        self._acc += 4
         sp = (self.registers._sp - 1) & 0xFFFF
         self._write(sp, pc >> 8)
         self._catch_up()
@@ -392,8 +395,11 @@ class CPU(InstructionImplementations):
                 return mem._data[address]
             if 0xFE00 <= address < 0xFF80 or 0x8000 <= address < 0xA000:
                 self._catch_up()
+                if address < 0xFF00 and address >= 0xFE00:
+                    self._oam_bug(OAM_READ_INC if self._oam_inc else OAM_READ)
         else:
             self._catch_up()
+        self._oam_inc = False
         self._acc += 4
         return mem.read_byte(address)
 
@@ -401,6 +407,8 @@ class CPU(InstructionImplementations):
         """CPU bus write: one M-cycle."""
         if 0xFE00 <= address < 0xFF80 or 0x8000 <= address < 0xA000 or self.memory._dma_busy:
             self._catch_up()
+            if 0xFE00 <= address < 0xFF00 and not self.memory._dma_busy:
+                self._oam_bug(OAM_WRITE)    # a write with an increment acts as one write
             self._acc += 4
             self.memory.write_byte(address, value)
             if address >= 0xFF00:
@@ -408,6 +416,21 @@ class CPU(InstructionImplementations):
             return
         self._acc += 4
         self.memory.write_byte(address, value)
+
+    def _oam_bug(self, kind: int) -> None:
+        """The DMG OAM corruption bug for an access in the M-cycle starting at
+        _acc: corrupt the row the PPU is reading, if it is in mode 2."""
+        self._catch_up()
+        row = self.ppu.oam_scan_row()
+        if row:
+            corrupt_oam(self.memory._data, row, kind)
+
+    def _oam_idu(self, value: int) -> None:
+        """A 16-bit increment or decrement (INC rr, DEC rr, the SP update of
+        PUSH/CALL/RST/interrupts) puts `value` on the address bus in the
+        M-cycle starting at _acc: inside FE00-FEFF it acts as an OAM write."""
+        if 0xFE00 <= value < 0xFF00 and not self.memory._dma_busy:
+            self._oam_bug(OAM_WRITE)
 
     def _idle_step(self) -> int:
         """Advance timer and PPU by one M-cycle without executing anything."""

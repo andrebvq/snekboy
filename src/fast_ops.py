@@ -80,6 +80,8 @@ _SHIFTS = [
 ]
 
 _POP_PC = ('sp = r._sp\n'
+           'if 0xFE00 <= sp < 0xFF00:\n'
+           '    cpu._oam_inc = True\n'
            'low = read(sp)\n'
            'sp = (sp + 1) & 0xFFFF\n'
            'high = read(sp)\n'
@@ -132,7 +134,8 @@ def _sources():
         yield 'op', 0xC2 | (k << 3), f'jp_{cc.lower()}', (
             f'if {_CONDS[cc]}:\n    r._pc = target & 0xFFFF\n    return 16\nreturn 12')
     # CALL nn / CALL cc,nn: one internal cycle, then push PC
-    call = ('cpu._acc += 4\n'
+    call = ('cpu._oam_idu(r._sp)\n'
+            'cpu._acc += 4\n'
             'pc = r._pc\n'
             'sp = (r._sp - 1) & 0xFFFF\n'
             'r._sp = sp\n'

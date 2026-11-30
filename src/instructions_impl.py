@@ -181,6 +181,7 @@ class InstructionImplementations:
             raise ValueError(f"Unknown register pair for PUSH: {register_pair}")
 
         # Push onto stack (SP decrements); one internal cycle comes first
+        self._oam_idu(self.registers._sp)
         self._acc += 4
         self.registers._sp = validate_word(self.registers._sp - 1)
         self._write(self.registers._sp, (value >> 8) & 0xFF)  # High byte
@@ -189,7 +190,9 @@ class InstructionImplementations:
 
     def _execute_pop(self, register_pair) -> None:
         """POP - Pop 16-bit value from stack into register"""
-        # Pop from stack (SP increments)
+        # Pop from stack (SP increments); the first read shares its cycle with SP+1
+        if 0xFE00 <= self.registers._sp < 0xFF00:
+            self._oam_inc = True
         low_byte = self._read(self.registers._sp)
         self.registers._sp = validate_word(self.registers._sp + 1)
         high_byte = self._read(self.registers._sp)
@@ -275,6 +278,7 @@ class InstructionImplementations:
 
         if should_call:
             # Push current PC onto stack, after one internal cycle
+            self._oam_idu(self.registers._sp)
             self._acc += 4
             self.registers._sp = validate_word(self.registers._sp - 1)
             self._write(self.registers._sp, (self.registers._pc >> 8) & 0xFF)
@@ -304,6 +308,8 @@ class InstructionImplementations:
 
         if should_ret:
             # Pop PC from stack
+            if 0xFE00 <= self.registers._sp < 0xFF00:
+                self._oam_inc = True
             low = self._read(self.registers._sp)
             self.registers._sp = validate_word(self.registers._sp + 1)
             high = self._read(self.registers._sp)
@@ -367,6 +373,7 @@ class InstructionImplementations:
 
     def _execute_inc_16(self, register_pair) -> None:
         """INC rr - Increment 16-bit register"""
+        self._oam_idu(self.registers._sp if register_pair == 'SP' else getattr(self.registers, register_pair.lower()))
         if register_pair == 'BC':
             self.registers.bc = validate_word(self.registers.bc + 1)
         elif register_pair == 'DE':
@@ -381,6 +388,7 @@ class InstructionImplementations:
 
     def _execute_dec_16(self, register_pair) -> None:
         """DEC rr - Decrement 16-bit register"""
+        self._oam_idu(self.registers._sp if register_pair == 'SP' else getattr(self.registers, register_pair.lower()))
         if register_pair == 'BC':
             self.registers.bc = validate_word(self.registers.bc - 1)
         elif register_pair == 'DE':
@@ -425,6 +433,8 @@ class InstructionImplementations:
             self._write(self.registers.hl, self.registers._a)
             self.registers.hl = validate_word(self.registers.hl + 1)
         elif target == 'A' and source == '(HL)':
+            if 0xFE00 <= self.registers.hl < 0xFF00:
+                self._oam_inc = True        # the read shares its cycle with the HL update
             self.registers._a = self._read(self.registers.hl)
             self.registers.hl = validate_word(self.registers.hl + 1)
         else:
@@ -436,6 +446,8 @@ class InstructionImplementations:
             self._write(self.registers.hl, self.registers._a)
             self.registers.hl = validate_word(self.registers.hl - 1)
         elif target == 'A' and source == '(HL)':
+            if 0xFE00 <= self.registers.hl < 0xFF00:
+                self._oam_inc = True        # the read shares its cycle with the HL update
             self.registers._a = self._read(self.registers.hl)
             self.registers.hl = validate_word(self.registers.hl - 1)
         else:
@@ -565,6 +577,8 @@ class InstructionImplementations:
     def _execute_reti(self) -> None:
         """RETI - Return from interrupt (same as RET but also enables interrupts)"""
         # Pop PC from stack
+        if 0xFE00 <= self.registers._sp < 0xFF00:
+            self._oam_inc = True
         low = self._read(self.registers._sp)
         self.registers._sp = validate_word(self.registers._sp + 1)
         high = self._read(self.registers._sp)
@@ -580,6 +594,7 @@ class InstructionImplementations:
     def _execute_rst(self, vector) -> None:
         """RST - Restart (call to fixed address)"""
         # Push current PC onto stack, after one internal cycle
+        self._oam_idu(self.registers._sp)
         self._acc += 4
         self.registers._sp = validate_word(self.registers._sp - 1)
         self._write(self.registers._sp, (self.registers._pc >> 8) & 0xFF)

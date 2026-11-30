@@ -8,6 +8,25 @@ fix is correct.
 Test counts: Blargg = 33 non-sound ROMs, mooneye = 111 ROMs, unit tests = pytest.
 Speed is uncapped frames per second on Python 3.10; 59.73 is full speed.
 
+## 0.9.8 — Remaining DMG hardware
+
+- The DMG OAM corruption bug: during the PPU's OAM scan (mode 2), an
+  access to FE00-FEFF, or a 16-bit increment/decrement of a register
+  holding such an address (INC/DEC rr, LD A,(HL±), PUSH, POP, CALL, RET,
+  RST, interrupt dispatch), corrupts the OAM row the PPU is reading, with
+  Pan Docs' write, read and read-during-increase patterns. Blargg
+  `oam_bug` 3/9 -> 8/9. The ninth, `7-timing_effect`, is checked as part
+  of the combined `oam_bug.gb`, which passes; alone it prints a long dump
+  with the LCD off and had not finished after 40 billion cycles.
+- MBC1 multicart: 1 MB MBC1 ROMs with a second header in bank 0x10 use
+  the multicart wiring (bank bits 4-5 from the 2-bit register).
+  mooneye 93 -> 94.
+- No other test result, game state, screen or instruction trace changes.
+  76 new unit tests (508).
+- Speed (uncapped, Python 3.10, 11 games, two alternating runs against
+  0.9.7): unchanged on average (-0.4%, within the run-to-run spread of
+  about 5%). The window still runs at 59.73.
+
 ## 0.9.7 — Frame pacing
 
 - The window runs at the hardware's 59.73 frames per second. pygame's
