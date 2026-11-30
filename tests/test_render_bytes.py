@@ -10,7 +10,9 @@ from src.ppu import PPU, TILE_ROW
 
 
 class ReferencePPU(PPU):
-    """0.9.5's line drawing, unchanged."""
+    """0.9.5's line drawing, with one rule changed in 0.9.12: with the
+    background off (LCDC bit 0) the window still starts, blank, and its line
+    counter advances."""
 
     def _tile_line_pixels(self, d, map_row, first_col, tiles, signed, tile_line):
         pixels = []
@@ -52,6 +54,8 @@ class ReferencePPU(PPU):
         signed = not (lcdc & 0x10)
         window_y = self._window_line
         self._window_line += 1
+        if not lcdc & 0x01:
+            return True
         x_start = max(0, wx - 7)
         skip = x_start - (wx - 7)
         width = self.SCREEN_WIDTH - x_start

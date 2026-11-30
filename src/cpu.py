@@ -4,7 +4,7 @@ from src.memory import Memory
 from src.opcodes import OPCODES, CB_OPCODES
 from src.instructions_impl import InstructionImplementations
 from src.cpu_decoder import InstructionType, decode_instruction_params, decode_cb_instruction
-from src.ppu import PPU, corrupt_oam, OAM_WRITE, OAM_READ, OAM_READ_INC
+from src.ppu import PPU, corrupt_oam, OAM_WRITE, OAM_READ, OAM_READ_INC, LINE0_DELAY
 from src import fast_ops
 from src.gameboy_doctor import create_logger_if_enabled  # Gameboy Doctor integration
 
@@ -841,11 +841,12 @@ class CPU(InstructionImplementations):
                     if phase == ppu.MODE_PIXEL_TRANSFER:
                         to_hblank = ppu._mode3_end - dot
                     elif phase == ppu.MODE_OAM_SEARCH:
-                        to_hblank = 252 - dot   # drawing ends at dot 252 at the earliest
+                        # drawing ends 172 dots after it starts at the earliest
+                        to_hblank = ppu._mode3_start + 172 - dot
                     elif ly < 143:
                         to_hblank = 456 - dot + 252
-                    else:
-                        to_hblank = (153 - ly) * 456 + 456 - dot + 252
+                    else:               # next visible line is line 0
+                        to_hblank = (153 - ly) * 456 + 456 - dot + 252 + LINE0_DELAY
                     if to_hblank <= 0:
                         return 0
                     horizon = min(horizon, to_hblank)

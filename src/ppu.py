@@ -38,6 +38,9 @@ TILE_ROW_BYTES = tuple(bytes(row) for row in TILE_ROW)
 # Signed tile numbers -128..127 count from 0x9000: tile t is at 0x8800 + (t ^ 0x80) * 16.
 _SIGNED = bytes(t ^ 0x80 for t in range(256))
 _PALETTES = {}
+# Line 0 starts pixel transfer this many dots later than lines 1-143 (fitted
+# to the Mealybug Tearoom tests, whose line-0 code compensates for it)
+LINE0_DELAY = -4
 
 
 def palette_table(value: int) -> bytes:
@@ -143,6 +146,10 @@ class PPU:
         self._first_line = False    # first line after LCD on: no OAM search, no early locks
         self._line_ending = False   # in the last 4 dots of the line, LY already advanced
         self._mode3_end = 252       # dot where pixel transfer ends on this line
+        self._drawer = None         # LineDrawer while this line has mid-line register writes
+        self._mode3_start = 80      # dot where pixel transfer starts on this line
+        self._line_window = 0       # window line counter at the start of this line
+        self._line_lcdc = 0         # LCDC when this line's pixel transfer started
 
     def _init_registers(self):
         """Initialize LCD registers to power-on values"""
@@ -190,6 +197,7 @@ class PPU:
         # screen goes blank. The LY=LYC flag keeps its last value.
         d = self.memory._data
         self._lcd_on = False
+        self._drawer = None
         self.ly = 0
         self.cycle_counter = 0
         self._phase = self.current_mode = self.MODE_HBLANK
@@ -210,6 +218,7 @@ class PPU:
         self.cycle_counter = 0
         self._phase = self.MODE_OAM_SEARCH
         self.current_mode = self.MODE_HBLANK
+        self._mode3_start = 80
         self._first_line = True
         self._line_ending = False
         self._unlock()
@@ -285,16 +294,20 @@ class PPU:
             if phase == self.MODE_OAM_SEARCH:
                 if dot < 76:
                     return
+                if dot < self._mode3_start - 4:
+                    return
                 if not self._first_line and not self.vram_locked:
                     self.vram_locked = True     # VRAM reads lock 4 dots before mode 3 shows
                     self.oam_write_locked = False   # while OAM writes briefly pass
-                if dot < 80:
+                if dot < self._mode3_start:
                     return
                 self._first_line = False
                 self.oam_locked = self.oam_write_locked = True
                 self.vram_locked = self.vram_write_locked = True
                 self._set_mode(self.MODE_PIXEL_TRANSFER)
-                self._mode3_end = 252 + self._render_scanline(self.ly)
+                self._line_window = self._window_line
+                self._line_lcdc = d[0xFF40]
+                self._mode3_end = self._mode3_start + 172 + self._render_scanline(self.ly)
             elif phase == self.MODE_PIXEL_TRANSFER:
                 if dot < self._mode3_end:
                     return
@@ -338,7 +351,8 @@ class PPU:
         dot = self.cycle_counter
         phase = self._phase
         if phase == self.MODE_OAM_SEARCH:
-            target = 76 if dot < 76 else 80
+            m = self._mode3_start
+            target = m - 4 if dot < m - 4 else m
         elif phase == self.MODE_PIXEL_TRANSFER:
             target = self._mode3_end
         elif (phase == self.MODE_VBLANK and self.ly == 153 and dot < 4
@@ -381,6 +395,9 @@ class PPU:
         flag (and any LYC=0 interrupt line) stays as it is."""
         d = self.memory._data
         self._line_ending = True
+        if self._drawer is not None:
+            self._window_line = self._drawer.finish()
+            self._drawer = None
         ly = self.ly
         if ly < 153:
             d[0xFF44] = ly + 1
@@ -404,6 +421,7 @@ class PPU:
             if ly == d[0xFF4A]:
                 self._wy_hit = True
             self.oam_write_locked = True
+            self._mode3_start = 80 + LINE0_DELAY if ly == 0 else 80
             self._set_mode(self.MODE_OAM_SEARCH)
         elif ly == 144:
             self._phase = self.current_mode = self.MODE_VBLANK
@@ -419,6 +437,36 @@ class PPU:
             self._update_stat()
 
     # --- rendering -------------------------------------------------------------
+
+    def before_register_write(self, address: int, value: int):
+        """A display register is about to change. During pixel transfer the
+        line drawn at its start no longer holds: draw it dot by dot, up to
+        this moment with the old value (see ppu_line)."""
+        from .ppu_line import LineDrawer, WRITE_DOT, DRAW_TAIL, write_transition
+        offset = WRITE_DOT.get(address)
+        if offset is None or not self._lcd_on:
+            return
+        drawer = self._drawer
+        if drawer is None:
+            # A line is drawn up to a few dots after STAT shows mode 0
+            phase = self._phase
+            if not (phase == self.MODE_PIXEL_TRANSFER or (
+                    phase == self.MODE_HBLANK and not self._line_ending
+                    and self.cycle_counter < self._mode3_end + DRAW_TAIL)):
+                return
+            lcdc = self._line_lcdc
+            sprites = self._sprite_lines(self.memory._data, 16 if lcdc & 0x04 else 8)[self.ly]
+            drawer = self._drawer = LineDrawer(self, self.ly, sprites, self._line_window)
+        dot = self.cycle_counter + offset
+        drawer.run_to(dot)
+        d = self.memory._data
+        old = d[address]
+        d[address] = write_transition(address, old, value)
+        if address == 0xFF40:
+            drawer.lcdc_now = value
+        drawer.run_to(dot + 1)
+        drawer.lcdc_now = None
+        d[address] = old
 
     def _render_scanline(self, ly: int):
         """
@@ -436,8 +484,9 @@ class PPU:
         # Render background first
         self._render_background_scanline(ly, lcdc)
 
-        # Window on top of background. On DMG, LCDC bit 0 off blanks both.
-        if lcdc & 0x21 == 0x21 and self._render_window_scanline(ly, lcdc):
+        # Window on top of background. On DMG, LCDC bit 0 off blanks both, but
+        # the window still starts (its line counter advances).
+        if lcdc & 0x20 and self._render_window_scanline(ly, lcdc):
             penalty += 6
 
         # Render sprites on top (if enabled)
@@ -528,6 +577,8 @@ class PPU:
 
         window_y = self._window_line
         self._window_line += 1
+        if not lcdc & 0x01:
+            return True                 # blank: the background row is already white
 
         # WX=7 puts the window at screen X=0; below 7 it is shifted left
         x_start = max(0, wx - 7)

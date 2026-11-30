@@ -6,6 +6,7 @@ import pytest
 
 from src.cpu import CPU
 from src.memory import Memory
+from src.ppu import LINE0_DELAY
 from src.debugger import BreakpointHit, Recorder
 from src.debugger.timeline import capture_frame, cycles_to_frame_start
 from test_debugger import _cpu, FRAME
@@ -119,11 +120,12 @@ def test_modes_match_the_ppu(seed):
     lengths = set()
     for ly in range(144):
         modes = rows[ly]
-        assert modes[:20] == [2] * 20                             # OAM search: 80 dots
+        oam = (80 + LINE0_DELAY if ly == 0 else 80) // 4              # OAM search: 80 dots (76 on line 0)
+        assert modes[:oam] == [2] * oam
         drawing = modes.count(3)
         exact = tl.lines[ly]["length"]
         assert exact - 4 < 4 * drawing < exact + 4, (ly, drawing, exact)   # seen at 4-dot steps
-        assert modes == [2] * 20 + [3] * drawing + [0] * (114 - 20 - drawing)
+        assert modes == [2] * oam + [3] * drawing + [0] * (114 - oam - drawing)
         lengths.add(exact)
         info = tl.lines[ly]
         assert exact == 172 + info["fine"] + info["window"] + info["sprites"]
