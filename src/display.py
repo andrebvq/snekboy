@@ -33,7 +33,7 @@ class Display:
     PALETTE_KEY = pygame.K_p            # cycles through PALETTES
     # Debugger keys: D opens/closes it; F5-F8 run/pause and step
     COMMAND_KEYS = {pygame.K_d: "debug", pygame.K_F5: "run", pygame.K_F6: "step",
-                    pygame.K_F7: "line", pygame.K_F8: "frame"}
+                    pygame.K_F7: "line", pygame.K_F8: "frame", pygame.K_m: "mute"}
 
     def __init__(self, title=f"SnekBoy v{__version__}", palette="green"):
         """

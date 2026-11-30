@@ -5,8 +5,43 @@ request with a matching git tag. The [Developer's Logbook](docs/developer_logboo
 explains every release in depth: what was wrong, how it was diagnosed, and why each
 fix is correct.
 
-Test counts: Blargg = 33 non-sound ROMs, mooneye = 111 ROMs, unit tests = pytest.
+Test counts: Blargg = 33 non-sound ROMs (the 12 `dmg_sound` ROMs are counted separately), mooneye = 111 ROMs, unit tests = pytest.
 Speed is uncapped frames per second on Python 3.10; 59.73 is full speed.
+
+## 0.9.10 — Sound, part 1
+
+- New APU (`src/apu.py`). Every sound register, the frame sequencer
+  (512 Hz, from falling edges of DIV bit 4, including the extra tick on
+  a DIV write), length counters, sweep and envelope for all four channels,
+  applied at the exact cycle. NR52 shows which channels are playing.
+  DMG quirks: the extra length clock when length is enabled before an
+  odd step, trigger with length 0, DAC off, sweep overflow on trigger and
+  the negate quirk, power off clearing the registers but not the length
+  counters.
+- Sound output (`src/audio.py`) for the two square-wave channels: 48 kHz
+  stereo through SDL's audio device API (pygame 2), with NR50 master
+  volume and NR51 panning. Each sample is the wave's average over its
+  interval, so tones above what 48 kHz can carry don't fold back into
+  audible whistles. Samples are computed lazily, in stretches between
+  register writes and ticks, and only while sound is playing.
+- Dynamic rate control: up to 0.5% more or fewer samples per frame keep
+  50 ms in the sound card's buffer; after an underrun (pause, stall) the
+  buffer restarts at that level.
+- M mutes and unmutes; `--no-sound` starts without sound. Without a sound
+  device the emulator runs silently and says so.
+- Blargg `dmg_sound` singles: 9 of 12 (was 0). 09, 10 and 12 need the
+  wave channel's playback (0.9.11). `tests/run_all_test_roms.py` now
+  runs them (they report through cartridge RAM at $A000).
+- Emulation changes only where a game reads the sound registers. Pokémon
+  Gold reads NR52 and now sees its channels playing; its trace and two
+  screenshots differ from 0.9.9. Every other game's state, screens and
+  trace are unchanged, as are all other test ROM results.
+- Speed (uncapped, Python 3.10, two alternating runs against 0.9.9): about
+  2% slower with sound off, about 10% slower with sound on. With sound on,
+  the two Pokémon games run at 56-60 fps on 3.10, just under full speed;
+  on 3.11 the slowest game with sound on measures 91.
+- 89 new unit tests (827), including a reference that steps the channels
+  one T-cycle at a time.
 
 ## 0.9.9 — Speed on Python 3.10
 

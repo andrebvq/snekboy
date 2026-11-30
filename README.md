@@ -1,6 +1,6 @@
 # SnekBoy
 
-SnekBoy is an original Game Boy (DMG) emulator written in pure Python, with pygame for the display and input. It models the Sharp LR35902 CPU, the timer, the interrupts, the picture processing unit (PPU), OAM DMA, the serial port and the common cartridge mappers, timed to the individual memory access. It runs the commercial games it has been tested with, and every DMG-specific mooneye acceptance test passes. Audio is not emulated.
+SnekBoy is an original Game Boy (DMG) emulator written in pure Python, with pygame for the display and input. It models the Sharp LR35902 CPU, the timer, the interrupts, the picture processing unit (PPU), OAM DMA, the serial port, the sound registers and the common cartridge mappers, timed to the individual memory access. It runs the commercial games it has been tested with, and every DMG-specific mooneye acceptance test passes. Sound is played for the two square-wave channels; the wave and noise channels are not heard yet.
 
 <img width="462" height="176" alt="SnekBoy" src="https://github.com/user-attachments/assets/cd4fc784-ecff-4798-a9d1-94cecba4cec5" />
 
@@ -17,9 +17,10 @@ The project is a learning exercise in hardware emulation: it aims to be correct 
 | Graphics | Background, window and sprites; pixel-exact on dmg-acid2; mode-3 length varies with scroll, window and sprites |
 | Cartridges | ROM only, MBC1 (including 1 MB multicarts), MBC2, MBC3 (with real-time clock), MBC5; battery saves |
 | Other hardware | Timer with all edge cases tested by mooneye; OAM DMA; the DMG OAM corruption bug; serial port timing (no link partner); joypad |
-| Not implemented | Audio (APU), Game Boy Color |
+| Sound | All registers, the frame sequencer, length, sweep and envelope for the four channels, exact to the cycle; the two square-wave channels are heard (48 kHz stereo, averaged per sample) |
+| Not implemented | Sound of the wave and noise channels; Game Boy Color |
 | Debugger | Optional window (`D` key): live disassembly, registers, stack, decoded I/O registers; memory view; tiles, background map and sprites; pause, single-step, code and write breakpoints |
-| Speed | Uncapped, 10 of the 11 commercial games tested emulate faster than the hardware in gameplay on Python 3.10, the other at about full speed; on Python 3.11 all 11 have room to spare. The window is paced to the hardware's 59.73 fps |
+| Speed | Uncapped, 10 of the 11 commercial games tested emulate faster than the hardware in gameplay on Python 3.10 with sound off (9 of 11 with sound on), the others at about full speed; on Python 3.11 all 11 have room to spare. The window is paced to the hardware's 59.73 fps |
 
 ## Quick start
 
@@ -32,7 +33,7 @@ pip install pygame
 python -m src.emulator path/to/game.gb --no-trace
 ```
 
-Without `--no-trace`, the emulator also writes a debug trace to `tracing/tracing.txt` (see [Debugging tools](#debugging-tools)). Run without a ROM, it shows a test pattern. Battery-backed games save to `<rom>.sav`, with the MBC3 clock in `<rom>.rtc`, when you quit with ESC or by closing the window.
+`--no-sound` starts without sound. Without `--no-trace`, the emulator also writes a debug trace to `tracing/tracing.txt` (see [Debugging tools](#debugging-tools)). Run without a ROM, it shows a test pattern. Battery-backed games save to `<rom>.sav`, with the MBC3 clock in `<rom>.rtc`, when you quit with ESC or by closing the window.
 
 ### Controls
 
@@ -43,7 +44,7 @@ Without `--no-trace`, the emulator also writes a debug trace to `tracing/tracing
 | Start | Z | | Left | J |
 | Select | X | | Right | L |
 | Switch palette (green, classic, grey) | P | | Quit | ESC |
-| Open or close the debugger | D | | | |
+| Open or close the debugger | D | | Mute or unmute sound | M |
 
 ## Project structure
 
@@ -60,6 +61,8 @@ snekboy/
 │   ├── memory.py             # memory map, I/O registers, OAM DMA, serial, access locks
 │   ├── cartridge.py          # ROM header, MBC1/2/3/5 mappers, real-time clock, battery saves
 │   ├── ppu.py                # PPU: modes, STAT line, background, window, sprites
+│   ├── apu.py                # sound: registers, frame sequencer, channels, samples
+│   ├── audio.py              # sound output: sample queue, sound card, rate control
 │   ├── joypad.py             # P1 register and joypad interrupt
 │   ├── display.py            # pygame window, palettes, keyboard
 │   ├── pacing.py             # frame pacing at 59.73 frames per second
@@ -87,12 +90,13 @@ The window loop asks the CPU to run 70,224 T-cycles, one frame, with `cpu.run_un
 | Blargg `cpu_instrs` (combined and 11 singles) | 12 / 12 | — |
 | Blargg `instr_timing`, `mem_timing`, `mem_timing-2`, `halt_bug` | 9 / 9 | — |
 | Blargg `interrupt_time` | 0 / 1 | Needs Game Boy Color double speed |
+| Blargg `dmg_sound` (12 singles) | 9 / 12 | 09, 10 and 12 test wave RAM access while the wave channel plays, which is not emulated yet |
 | Blargg `oam_bug` | 8 / 9 | `7-timing_effect` alone is too slow to finish (over 40 billion cycles); the combined ROM, which includes it, passes |
 | mooneye-test-suite (DMG-relevant set) | 94 / 111 | Every failure targets another model (DMG0, MGB, SGB, CGB, AGB) |
 | dmg-acid2 | exact | 0 wrong pixels against the reference image |
-| Unit tests (pytest) | 738 / 738 | — |
+| Unit tests (pytest) | 827 / 827 | — |
 
-Blargg's sound tests are excluded, since there is no APU. The mooneye ROMs are not included in this repository.
+The mooneye ROMs are not included in this repository.
 
 ### Speed
 
@@ -100,17 +104,18 @@ Measured by a harness on a set of 11 commercial games covering every supported m
 
 | Python | Uncapped gameplay fps | Faster than full speed |
 |---|---|---|
-| 3.10 | 59 to 248 | 10 of 11; the other at 59-65 |
-| 3.11 | 103 to 337 | 11 of 11 |
+| 3.10 | 57 to 242 (sound off) | 10 of 11; the other at 57-62 |
+| 3.10, sound on | 56 to 187 | 9 of 11; the two Pokémon games at 56-60 |
+| 3.11 | 103 to 337 (0.9.9, without sound); the slowest with sound on, 91 | 11 of 11 |
 
-Python 3.11 runs SnekBoy 1.4-1.7× faster than 3.10 and is recommended. Games that wait for the next frame with `HALT`, or in a loop that polls a flag in RAM, LY or STAT, run fastest: those waits are skipped. The games that cost the most per emulated frame are the ones that do the most work in their own code.
+Sound costs about 10% on average while it plays (the samples are computed only then) and about 2% when off. Python 3.11 runs SnekBoy 1.4-1.7× faster than 3.10 and is recommended. Games that wait for the next frame with `HALT`, or in a loop that polls a flag in RAM, LY or STAT, run fastest: those waits are skipped. The games that cost the most per emulated frame are the ones that do the most work in their own code.
 
 ## Testing
 
 ```bash
 pip install pytest
-python -m pytest tests            # 738 unit tests, about three minutes
-python tests/run_all_test_roms.py # Blargg ROMs from test_roms/, reported through the serial port
+python -m pytest tests            # 827 unit tests, about three minutes
+python tests/run_all_test_roms.py # Blargg ROMs from test_roms/, including the sound tests
 ```
 
 The unit tests cover each component. Several are differential: the optimised paths are run against the generic code on random states, and each such test was checked by planting a bug and confirming that it fails. [tests/README.md](tests/README.md) lists what each file covers.
@@ -151,7 +156,7 @@ A code breakpoint stops the game just before that instruction runs; a write brea
 
 | Document | Contents |
 |---|---|
-| [Developer's Logbook](docs/developer_logbook.html) | Every release from 0.1 to 0.9.9: the state of the emulator, the problems and their diagnosis, each fix with the hardware behaviour behind it, and how it was verified. Open it in a browser. |
+| [Developer's Logbook](docs/developer_logbook.html) | Every release from 0.1 to 0.9.10, and a step-by-step chapter on how the sound was built: the state of the emulator, the problems and their diagnosis, each fix with the hardware behaviour behind it, and how it was verified. Open it in a browser. |
 | [docs/architecture.md](docs/architecture.md) | How the emulator is built: components, timing model, frame loop, optimisations |
 | [docs/gameboy_reference.md](docs/gameboy_reference.md) | Compact Game Boy hardware reference: memory map, registers, timings |
 | [docs/opcode_reference.md](docs/opcode_reference.md) | Instruction groups with cycles and flag effects |
@@ -161,7 +166,7 @@ A code breakpoint stops the game just before that instruction runs; a write brea
 
 ## Versioning
 
-**Current version: 0.9.9 (Speed on Python 3.10).** Loops that wait on the LCD registers LY or STAT are skipped like the RAM polling loops of 0.9.6, serial transfers no longer force the slow per-cycle path, and the sprite search runs once per OAM change instead of on every line. Uncapped on Python 3.10, every game tested is faster, 22% on average; 10 of 11 now emulate faster than the hardware, the other at about full speed. No emulated result changes.
+**Current version: 0.9.10 (Sound, part 1).** A new APU emulates every sound register, the frame sequencer, length counters, sweep and envelope for all four channels, exact to the cycle, so games read back the hardware's channel status. The two square-wave channels are played at 48 kHz in stereo, with dynamic rate control against the sound card's clock. M mutes, `--no-sound` turns sound off. Blargg `dmg_sound`: 9 of 12 (was 0); the wave and noise channels follow in 0.9.11.
 
 Releases are numbered 0.x while features and accuracy are being built. From 0.9 onwards, performance and polish releases are numbered 0.9.1, 0.9.2 and so on until 1.0. Each release is a tagged merge of one pull request. [CHANGELOG.md](CHANGELOG.md) lists every release, and the [Developer's Logbook](docs/developer_logbook.html) explains each one in depth.
 
@@ -172,7 +177,8 @@ Releases are numbered 0.x while features and accuracy are being built. From 0.9 
 | [Pan Docs](https://gbdev.io/pandocs/) | The main hardware reference |
 | [GBEDG](https://github.com/Hacktix/GBEDG) | Timer, PPU and edge-case details |
 | [Opcode table](https://www.pastraiser.com/cpu/gameboy/gameboy_opcodes.html) | Instruction lengths, cycles and flags |
-| [Blargg's test ROMs](https://gbdev.gg8.se/files/roms/blargg-gb-tests/) (Shay Green) | CPU, timing and HALT tests |
+| [Blargg's test ROMs](https://gbdev.gg8.se/files/roms/blargg-gb-tests/) (Shay Green) | CPU, timing, HALT and sound tests |
+| [Gameboy sound hardware](https://gbdev.gg8.se/wiki/articles/Gameboy_sound_hardware) (gbdev wiki) | Sound: frame sequencer, quirks, power behaviour |
 | [mooneye-test-suite](https://github.com/Gekkio/mooneye-test-suite) (Joonas Javanainen) | Hardware edge cases per model |
 | [dmg-acid2](https://github.com/mattcurrie/dmg-acid2) (Matt Currie) | PPU rendering test |
 | [Gameboy Doctor](https://github.com/robert/gameboy-doctor) (Robert Heaton) | CPU log comparison |

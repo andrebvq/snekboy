@@ -7,6 +7,7 @@ from src.display import Display
 from src.tracer import Tracer
 from src.debugger import BreakpointHit, Recorder, step_instruction, cycles_to_next_line
 from src.debugger.timeline import capture_frame, cycles_to_frame_start
+from src.audio import AudioOutput
 import time
 
 
@@ -17,7 +18,7 @@ class Emulator:
     # 59.73 frames per second, the rate the window is paced to
     CYCLES_PER_FRAME = 70224
 
-    def __init__(self, rom_path=None, enable_tracing=True, trace_file="tracing/tracing.txt"):
+    def __init__(self, rom_path=None, enable_tracing=True, trace_file="tracing/tracing.txt", sound=True):
         """
         Initialize emulator
 
@@ -42,6 +43,8 @@ class Emulator:
         self.cpu = CPU()
         self.display = Display()
         self.running = False
+        self.sound = sound
+        self.audio = None               # opened by run(); headless use stays silent
 
         # Debugger (D key): window, instruction recorder, paused state
         self.debugger = None
@@ -137,8 +140,14 @@ class Emulator:
         print("  D-Pad (Up/Down/Left/Right): I, K, J, L")
         print("  Palette: P (green / classic / grey)")
         print("  Debugger: D (F5 run/pause, F6 step, F7 line, F8 frame)")
+        print("  Sound: M (mute / unmute)")
         print("  Quit: ESC")
         print()
+
+        if self.sound:
+            self.audio = AudioOutput(self.cpu.memory.apu)
+            if not self.audio.open():
+                print(f"Sound off: no audio device ({self.audio.error})")
 
         # Track VBlank for logging
         last_if = self.cpu.memory._data[0xFF0F] if hasattr(self.cpu.memory, '_data') else 0
@@ -172,6 +181,8 @@ class Emulator:
                         self.cpu.run_until_cycle(frame_end)
                     if self.recorder:
                         self.recorder.end_frame()
+                    if self.audio:
+                        self.audio.end_frame()
             except BreakpointHit as hit:
                 self.paused, self.pause_reason = True, hit.args[0]
                 if getattr(hit, "timeline", None) is not None and self.debugger:
@@ -238,6 +249,8 @@ class Emulator:
 
         if self.debugger:
             self._toggle_debugger()
+        if self.audio:
+            self.audio.close()
         self.save()
         self.display.close()
 
@@ -262,6 +275,10 @@ class Emulator:
         """Handle D and F5-F8. Returns the (possibly moved) frame end."""
         if command == "debug":
             self._toggle_debugger()
+            return frame_end
+        if command == "mute":
+            if self.audio:
+                print("Sound muted" if self.audio.toggle_mute() else "Sound on")
             return frame_end
         if not self.debugger:
             return frame_end
@@ -362,11 +379,12 @@ if __name__ == '__main__':
             enable_tracing = False
             print("Tracing disabled")
 
-        emu = Emulator(rom_path, enable_tracing=enable_tracing)
+        emu = Emulator(rom_path, enable_tracing=enable_tracing, sound='--no-sound' not in sys.argv)
         emu.run()
     else:
-        print("Usage: python -m src.emulator <rom_file> [--no-trace]")
+        print("Usage: python -m src.emulator <rom_file> [--no-trace] [--no-sound]")
         print("  --no-trace: Disable execution tracing")
+        print("  --no-sound: Run without sound")
         print("\nNo ROM specified, running test...")
 
         # Create test ROM with simple tile data

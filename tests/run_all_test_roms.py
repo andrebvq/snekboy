@@ -2,6 +2,8 @@
 Run All Blargg Test ROMs
 
 This script systematically runs all available Blargg test ROMs and reports results.
+Most report through the serial port; the sound tests (dmg_sound) write their
+result to cartridge RAM at $A000 instead.
 
 Usage:
     python tests/run_all_test_roms.py
@@ -70,6 +72,30 @@ def run_test_rom(rom_path, max_cycles=20_000_000, timeout_is_fail=True):
     except Exception as e:
         return 'ERROR', str(e), 0
 
+def run_a000_rom(rom_path, max_cycles=100_000_000):
+    """Run a ROM that reports through cartridge RAM (Blargg's dmg_sound):
+    once $A001-$A003 hold DE B0 61, $A000 is 0x80 while the test runs, then
+    0 for passed or an error code, with the text from $A004."""
+    if not os.path.exists(rom_path):
+        return 'ERROR', f'ROM not found: {rom_path}', 0
+    try:
+        cpu = CPU()
+        cpu.memory.load_rom_file(rom_path)
+        cart = cpu.memory.cartridge
+
+        def ram(a):
+            return cart.ram[a - 0xA000] if cart.ram else 0
+
+        while cpu.total_cycles < max_cycles:
+            cpu.run_until_cycle(cpu.total_cycles + 70224)
+            if (ram(0xA001), ram(0xA002), ram(0xA003)) == (0xDE, 0xB0, 0x61) and ram(0xA000) != 0x80:
+                text = bytes(ram(0xA004 + i) for i in range(0x200)).split(b'\0')[0].decode('latin-1')
+                return ('PASS' if ram(0xA000) == 0 else 'FAIL'), text, cpu.total_cycles
+        return 'TIMEOUT', '', cpu.total_cycles
+    except Exception as e:
+        return 'ERROR', str(e), 0
+
+
 def main():
     print('=' * 80)
     print('BLARGG TEST ROM SUITE')
@@ -93,6 +119,9 @@ def main():
         # Special cases
         ('halt_bug.gb', 'HALT Bug', 30_000_000, False),
     ]
+    # Sound (APU). 09, 10 and 12 need the wave channel's playback (0.9.11)
+    sound_dir = os.path.join('test_roms', 'dmg_sound', 'rom_singles')
+    sound_roms = sorted(os.listdir(sound_dir)) if os.path.isdir(sound_dir) else []
 
     results = []
 
@@ -132,6 +161,16 @@ def main():
         print()
 
         results.append((description, status, cycles))
+
+    for rom_file in sound_roms:
+        print(f'Testing: Sound {rom_file[:-3]}')
+        status, output, cycles = run_a000_rom(os.path.join(sound_dir, rom_file))
+        print(f'  Result: [{status}]')
+        print(f'  Cycles: {cycles:,}')
+        if output.strip():
+            print(f'  Output: {output.strip().splitlines()[-1][:60]}')
+        print()
+        results.append((f'Sound {rom_file}', status, cycles))
 
     # Summary
     print('=' * 80)
