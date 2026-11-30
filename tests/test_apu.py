@@ -527,6 +527,59 @@ def test_wave_position_stops_where_the_length_runs_out():
     assert w.buffer == mem._data[0xFF30 + (w.pos >> 1)]
 
 
+@pytest.mark.parametrize("nrx1, nrx2, nrx4, ch", [
+    (0xFF11, 0xFF12, 0xFF14, 'ch1'), (0xFF16, 0xFF17, 0xFF19, 'ch2'), (0xFF20, 0xFF21, 0xFF23, 'ch4')])
+def test_length_counts_64_minus_the_value(nrx1, nrx2, nrx4, ch):
+    """Pan Docs "Audio Registers": a length of L plays 64 - L length clocks."""
+    mem = Memory()
+    apu = mem.apu
+    mem.write_byte(0xFF26, 0x00)
+    mem.write_byte(0xFF26, 0x80)
+    mem.write_byte(nrx1, 10)
+    mem.write_byte(nrx2, 0xF0)
+    mem.write_byte(nrx4, 0xC0)          # trigger with length enabled
+    c = getattr(apu, ch)
+    clocks = 0
+    while c.enabled:
+        if not apu.step & 1:
+            clocks += 1
+        _ticks(apu, 1)
+    assert clocks == 54
+
+
+def test_sweep_adds_freq_shifted_right():
+    """Pan Docs "NR10": each sweep clock, freq += freq >> shift; past 2047 the
+    channel stops."""
+    mem = Memory()
+    apu = mem.apu
+    mem.write_byte(0xFF26, 0x00)
+    mem.write_byte(0xFF26, 0x80)
+    mem.write_byte(0xFF10, 0x11)        # period 1, add, shift 1
+    mem.write_byte(0xFF12, 0xF0)
+    mem.write_byte(0xFF13, 0x00)
+    mem.write_byte(0xFF14, 0x84)        # freq 0x400, trigger
+    c = apu.ch1
+    seen = [c.freq]
+    while c.enabled and len(seen) < 4:
+        f = c.freq
+        _ticks(apu, 1)
+        if c.freq != f:
+            seen.append(c.freq)
+    assert seen == [0x400, 0x600]
+    assert not c.enabled                # the next value, 0x900, is past 2047
+
+
+@pytest.mark.parametrize("addr, value, ch, length", [
+    (0xFF11, 10, 'ch1', 54), (0xFF16, 0x8A, 'ch2', 54), (0xFF1B, 200, 'ch3', 56), (0xFF20, 63, 'ch4', 1)])
+def test_length_writes_while_powered_off(addr, value, ch, length):
+    """DMG: with the APU off, the length registers can still be written
+    (dmg_sound 11); the duty bits of NR11/NR21 are ignored."""
+    mem = Memory()
+    mem.write_byte(0xFF26, 0x00)
+    mem.write_byte(addr, value)
+    assert getattr(mem.apu, ch).length == length
+
+
 def test_length_counters_survive_power_off():
     """DMG: power off clears the registers but not the length counters."""
     mem = Memory()

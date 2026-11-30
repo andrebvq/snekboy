@@ -166,3 +166,51 @@ def test_fast_timer_path_matches_exact_path():
             results.append((cpu._system_counter, d[0xFF04], d[0xFF05], d[0xFF0F] & 0x1F,
                             cpu._timer_overflow_cycles, cpu._tima_reloaded))
         assert results[0] == results[1], (tac, counter, tima, n)
+
+
+def test_halt_bug_runs_the_next_byte_twice():
+    """Pan Docs HALT bug: HALT with IME off and an interrupt pending doesn't
+    halt, and the byte after it is read twice (halt_bug.gb)."""
+    cpu = _cpu([0x76, 0x3C, 0x00])              # HALT; INC A; NOP
+    cpu.ime = False
+    _pending(cpu, SERIAL)
+    a = cpu.registers._a
+    for _ in range(3):
+        cpu.step()
+    assert not cpu.halted
+    assert cpu.registers._a == (a + 2) & 0xFF   # INC A ran twice
+    assert cpu.registers._pc == 0x0102
+
+
+def test_lowest_bit_is_dispatched_first():
+    """Pan Docs, "Interrupt priorities": VBlank (bit 0) before the timer (bit 2);
+    the timer's request stays pending."""
+    cpu = _cpu([0x00, 0x00])
+    cpu.ime = True
+    _pending(cpu, 0x01 | TIMER)
+    cpu.step()
+    assert cpu.registers._pc == 0x0040
+    assert cpu.memory.read_byte(0xFF0F) & 0x1F == TIMER
+
+
+def _timer_overflow(run):
+    cpu = _cpu([0x00] * 0x200)                  # NOPs
+    cpu.ime = False
+    m = cpu.memory
+    m.write_byte(0xFFFF, 0)
+    m.write_byte(0xFF0F, 0)
+    m.write_byte(0xFF06, 0x12)                  # TMA
+    m.write_byte(0xFF05, 0xF0)                  # TIMA
+    m.write_byte(0xFF07, 0x05)                  # on, every 16 T-cycles
+    run(cpu)
+    return cpu
+
+
+def test_timer_overflow_requests_its_interrupt():
+    """TIMA overflowing reloads TMA and sets IF bit 2, on the exact step()
+    path and in the frame loop."""
+    for run in (lambda c: [c.step() for _ in range(80)],
+                lambda c: c.run_until_cycle(c.total_cycles + 320)):
+        cpu = _timer_overflow(run)
+        assert cpu.memory.read_byte(0xFF0F) & TIMER
+        assert cpu.memory.read_byte(0xFF05) >= 0x12

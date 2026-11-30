@@ -1,9 +1,11 @@
 """Frame timeline: what the PPU, timer and CPU do in one frame, dot by dot.
 
 capture_frame() runs the emulator up to a target cycle in a recording mode:
-plain step() calls (no lazy sync), with the timer and PPU advanced one M-cycle
-at a time. After every M-cycle it compares the hardware state with the one
-before and records the changes at the PPU's line and dot. CPU accesses to
+plain step() calls (no lazy sync), with the timer advanced one M-cycle and
+the PPU one dot at a time. After every dot it compares the hardware state with
+the one before and records the changes at the PPU's line and dot. Interrupt
+requests are recorded as they are made, including requests for an interrupt
+that is already pending. CPU accesses to
 video memory, OAM and the hardware registers are recorded as they happen;
 the core brings the PPU up to date before each of them, so their position is
 exact. All recording is done through temporary wrappers on instance methods,
@@ -24,14 +26,14 @@ def _watched(address: int) -> bool:
 class Timeline:
     """The result of one capture.
 
-    samples: one per M-cycle, (ly, dot, mode, stat_line, halted, dma, lcd_on):
-             (ly, dot) where the M-cycle ended, the rest as it began. PPU
-             events fall between dots that are multiples of 4, so a change
-             shows from the next sample: positions are exact to 4 dots.
+    samples: one per dot, (ly, dot, mode, stat_line, halted, dma, lcd_on):
+             the dot and the state during it.
     lines:   ly -> mode-3 details for the lines drawn (length and its parts).
     accesses: (t, ly, dot, pc, address, value, is_write, blocked)
     events:  (t, ly, dot, text) in time order: interrupts requested and
-             dispatched, LY=LYC, mode changes into VBlank, DMA, timer overflow.
+             dispatched, LY=LYC, mode changes into VBlank, DMA, HALT.
+             (ly, dot) is the PPU's position as the event happens: a change
+             made by a dot shows at the position after it.
     t counts T-cycles from the start of the capture.
     """
 
@@ -45,7 +47,7 @@ class Timeline:
 
     @property
     def cycles(self):
-        return 4 * len(self.samples)
+        return len(self.samples)
 
     def summary(self):
         blocked = sum(1 for a in self.accesses if a[7])
@@ -64,7 +66,7 @@ class _Recorder:
 
     def __init__(self, cpu, timeline):
         self.cpu, self.tl = cpu, timeline
-        self.now = 0                    # T-cycles of timer/PPU time since the start
+        self.now = 0                    # dots of PPU time since the start
         self.pc = cpu.registers._pc     # instruction being executed
         self.hardware = 0               # >0 while the CPU core itself touches registers
         self._prev = self._state()
@@ -72,23 +74,20 @@ class _Recorder:
     # -- state comparison after each M-cycle --------------------------------------
     def _state(self):
         cpu, ppu, d = self.cpu, self.cpu.ppu, self.cpu.memory._data
-        return (ppu._phase if ppu._lcd_on else -1, ppu._stat_line, d[0xFF0F] & 0x1F,
+        return (ppu._phase if ppu._lcd_on else -1, ppu._stat_line,
                 bool(d[0xFF41] & 0x04), cpu.halted, cpu.memory._dma_active)
 
-    def observe(self):
-        self.now += 4
+    def observe(self, ly, dot):
+        """One dot has run, the dot `dot` of line `ly`."""
+        self.now += 1
         cpu, ppu = self.cpu, self.cpu.ppu
         state = self._state()
-        mode, stat, iflag, coincide, halted, dma = state
-        ly, dot = ppu.ly, ppu.cycle_counter
-        p_mode, p_stat, p_if, p_coincide, p_halted, p_dma = self._prev
-        # The sample covers the 4 dots before (ly, dot): what held as they began
+        mode, stat, coincide, halted, dma = state
+        p_mode, p_stat, p_coincide, p_halted, p_dma = self._prev
         self.tl.samples.append((ly, dot, p_mode, p_stat, p_halted, p_dma, p_mode != -1))
         if state != self._prev:
+            ly, dot = ppu.ly, ppu.cycle_counter
             ev = self.tl.events
-            for bit in range(5):
-                if iflag & ~p_if & (1 << bit):
-                    ev.append((self.now, ly, dot, f"request {INT_NAMES[bit]}"))
             if coincide and not p_coincide:
                 ev.append((self.now, ly, dot, f"LY = LYC ({cpu.memory._data[0xFF45]})"))
             if mode == 1 and p_mode != 1:
@@ -102,12 +101,15 @@ class _Recorder:
         self._prev = state
 
     # -- wrappers -------------------------------------------------------------------
-    WRAPPED = (("cpu", ("_advance", "_service_interrupt")),
+    WRAPPED = (("cpu", ("_advance", "_service_interrupt", "_request_interrupt")),
                ("memory", ("read_byte", "write_byte")),
-               ("ppu", ("_render_scanline", "_render_window_scanline", "_render_sprites_scanline")))
+               ("ppu", ("step", "interrupt_callback", "_render_scanline",
+                        "_render_window_scanline", "_render_sprites_scanline")),
+               ("joypad", ("interrupt_callback",)))
 
     def _objects(self):
-        return {"cpu": self.cpu, "memory": self.cpu.memory, "ppu": self.cpu.ppu}
+        return {"cpu": self.cpu, "memory": self.cpu.memory, "ppu": self.cpu.ppu,
+                "joypad": self.cpu.memory.joypad}
 
     def install(self):
         cpu, mem, ppu = self.cpu, self.cpu.memory, self.cpu.ppu
@@ -123,10 +125,27 @@ class _Recorder:
             try:
                 for _ in range(t >> 2):
                     orig_advance(4)
-                    rec.observe()
             finally:
                 rec.hardware -= 1
         cpu._advance = advance
+
+        orig_step = ppu.step
+
+        def step(cycles):
+            for _ in range(cycles):
+                ly, dot = ppu.ly, ppu.cycle_counter
+                orig_step(1)
+                rec.observe(ly, dot)
+        ppu.step = step
+
+        orig_request = cpu._request_interrupt
+
+        def request(bit):
+            pending = mem._data[0xFF0F] & (1 << bit)
+            rec.tl.events.append((rec.now, ppu.ly, ppu.cycle_counter,
+                                  f"request {INT_NAMES[bit]}" + (" (already pending)" if pending else "")))
+            orig_request(bit)
+        cpu._request_interrupt = ppu.interrupt_callback = mem.joypad.interrupt_callback = request
 
         orig_read, orig_write = mem.read_byte, mem.write_byte
 
@@ -154,9 +173,6 @@ class _Recorder:
             finally:
                 rec.hardware -= 1
             rec._access(address, value & 0xFF, True, blocked)
-            if address == 0xFF0F:
-                p = rec._prev                       # the CPU's own IF writes are not requests
-                rec._prev = p[:2] + (rec.cpu.memory._data[0xFF0F] & 0x1F,) + p[3:]
         mem.read_byte, mem.write_byte = read_byte, write_byte
 
         orig_service = cpu._service_interrupt
@@ -261,8 +277,8 @@ def capture_frame(cpu, target, recorder=None):
                     rec.hardware -= 1
             else:
                 cpu.step()
-            while rec.now < cpu.total_cycles - start:   # halted/stopped steps advance without _advance
-                rec.observe()
+            while rec.now < cpu.total_cycles - start:   # time the PPU did not see (LCD off)
+                rec.observe(cpu.ppu.ly, cpu.ppu.cycle_counter)
         tl.complete = True
     except Exception as e:
         e.timeline = tl

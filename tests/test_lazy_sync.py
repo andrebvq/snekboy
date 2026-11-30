@@ -166,3 +166,28 @@ def test_budget_is_dropped_after_any_advance_outside_instructions():
     cpu.halted, cpu.locked, cpu._budget = False, True, 10_000
     cpu.step()
     assert cpu._budget == 0
+
+
+def _timer_program(rng):
+    """Timer interrupt on, fast TAC rates, short instructions: TIMA overflows
+    land on every possible point of an instruction, including its end."""
+    code = [0x3E, 0x04, 0xE0, 0xFF,                             # IE = timer
+            0x3E, rng.choice([0x05, 0x06, 0x07]), 0xE0, 0x07,   # TAC
+            0x3E, rng.randrange(0xC0, 0x100), 0xE0, 0x06,       # TMA
+            0xFB]                                               # EI
+    for _ in range(rng.randrange(40, 120)):
+        code += rng.choice([[0x00], [0x04], [0x3C], [0x06, rng.randrange(256)], [0xC5, 0xC1]])
+    code += [0xC3, 0x50, 0x01]                                  # JP 0x0150
+    return code
+
+
+def test_timer_interrupt_dispatch_matches_eager_at_every_alignment(monkeypatch):
+    """The lazy-sync budget must stop exactly at the M-cycle of a TIMA overflow:
+    one M-cycle more and the interrupt is taken an instruction late."""
+    import sys
+    monkeypatch.setattr(sys.modules[__name__], "_program", _timer_program)
+    for seed in range(20):
+        lazy_log, lazy_world = _run(seed, True)
+        eager_log, eager_world = _run(seed, False)
+        assert lazy_log == eager_log, seed
+        assert lazy_world == eager_world, seed
