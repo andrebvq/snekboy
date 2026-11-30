@@ -142,14 +142,19 @@ def test_lines_match_the_reference(seed):
     rng = random.Random(seed)
     mem = _random_memory(rng)
     new, ref = PPU(mem), ReferencePPU(mem)
-    for p in (new, ref):
-        p._wy_hit, p._window_line = False, 0
-    for ly in range(144):
+    for frame, ly in ((f, ly) for f in range(3) for ly in range(144)):
+        if ly == 0:                                  # several frames: the sprite table is reused
+            for p in (new, ref):
+                p._wy_hit, p._window_line = False, 0
         if ly == mem._data[0xFF4A]:
             new._wy_hit = ref._wy_hit = True
         if rng.random() < 0.1:                       # registers changed between lines
             mem._data[rng.choice([0xFF40, 0xFF43, 0xFF47, 0xFF48, 0xFF4B])] = rng.randrange(256)
             mem._data[0xFF40] |= 0x80
+        if rng.random() < 0.1:                       # OAM changed between lines (0.9.9 caches the scan)
+            mem._data[rng.randrange(0xFE00, 0xFEA0)] = rng.choice([rng.randrange(256), ly + 16, ly + 17])
+        if rng.random() < 0.1:                       # tile data or map changed between lines
+            mem._data[rng.randrange(0x8000, 0xA000)] = rng.randrange(256)
         a, b = new._render_scanline(ly), ref._render_scanline(ly)
         assert a == b, (seed, ly)
         assert list(new.screen_buffer[ly]) == list(ref.screen_buffer[ly]), (seed, ly)
