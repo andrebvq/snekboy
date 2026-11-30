@@ -4,7 +4,7 @@
 
 ```bash
 pip install pytest
-python -m pytest tests                 # all 508 unit tests, about two minutes
+python -m pytest tests                 # all 738 unit tests, about three minutes
 python -m pytest tests/test_ppu.py -q  # one file
 python tests/run_all_test_roms.py      # Blargg ROMs from test_roms/
 ```
@@ -21,8 +21,9 @@ python tests/run_all_test_roms.py      # Blargg ROMs from test_roms/
 | `test_timer.py` | 4 | DIV and TIMA rates, TMA reload |
 | `test_timing.py` | 7 | Per-access timing, OAM DMA window and restart, serial transfer, joypad interrupt |
 | `test_halt_skip.py` | 1 | HALT skip-ahead against one-M-cycle idling, 60 random timer/PPU setups |
-| `test_poll_skip.py` | 267 | Polling-loop skip against executing the loop, on 60 random programs (three loop shapes, random interrupts, STAT sources, LYC and timer; handlers record DIV and LY); loops that write, read I/O or change registers are not skipped; the interrupt horizon against a conservative one (every PPU event) on programs that poll and halt, and never past the first enabled request when only the hardware is advanced |
-| `test_render_bytes.py` | 30 | Line drawing against 0.9.5's list-based drawing (kept in the test) on random video memory, OAM and registers: screen, background colour numbers, drawing time, window line |
+| `test_poll_skip.py` | 268 | Polling-loop skip against executing the loop, on 60 random programs (three loop shapes, random interrupts, STAT sources, LYC and timer; handlers record DIV and LY); loops that write, read other I/O (DIV, P1) or change registers are not skipped; the interrupt horizon against a conservative one (every PPU event) on programs that poll and halt, and never past the first enabled request when only the hardware is advanced |
+| `test_render_bytes.py` | 30 | Line drawing against 0.9.5's list-based drawing (kept in the test) on random video memory, OAM and registers, over three frames with OAM, tile data and registers changed between lines: screen, background colour numbers, drawing time, window line |
+| `test_io_poll_skip.py` | 229 | Loops waiting on LY or STAT (seven shapes) skipped against executed, on 60 random programs with interrupts, LYC and the LCD sometimes off; every shape is actually skipped; `dots_to_ly_change` against stepping, from random points and from every dot of lines 151-153 and 0; serial transfers in the fast path against the exact path, alone and in 40 programs that wait by flag, HALT or SC |
 | `test_lazy_sync.py` | 3 | The frame loop against plain `step()` on random I/O programs: registers before every instruction, the timing of every I/O access, final timer/PPU state and screen |
 | `test_ppu.py` | 17 | Tile addressing, window, sprite priority, LCD off/on, STAT line, mode-3 length, line 153 |
 | `test_memory.py` | 4 | Basic reads and writes |
@@ -37,7 +38,7 @@ python tests/run_all_test_roms.py      # Blargg ROMs from test_roms/
 
 ### Differential tests and planted bugs
 
-Each optimisation (timer fast path, dispatch table, dedicated handlers, HALT skip, lazy sync, frame loop) has a test that runs it against the straightforward code on random input and requires identical results. Each of these tests was checked by planting a small bug in the optimised path, such as an off-by-one in a cycle count or a missing interrupt check, and confirming that the test fails. When a planted bug went undetected, the test was strengthened. For example, the lazy-sync test now also compares when each I/O access happens inside its instruction.
+Each optimisation (timer fast path, dispatch table, dedicated handlers, HALT skip, lazy sync, frame loop, polling-loop skip, serial batching, sprite table) has a test that runs it against the straightforward code on random input and requires identical results. Each of these tests was checked by planting a small bug in the optimised path, such as an off-by-one in a cycle count or a missing interrupt check, and confirming that the test fails. When a planted bug went undetected, the test was strengthened. For example, the lazy-sync test now also compares when each I/O access happens inside its instruction.
 
 ## Test ROMs
 
