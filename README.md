@@ -4,7 +4,7 @@ SnekBoy is an original Game Boy (DMG) emulator written in pure Python, with pyga
 
 <img width="462" height="176" alt="SnekBoy" src="https://github.com/user-attachments/assets/cd4fc784-ecff-4798-a9d1-94cecba4cec5" />
 
-The project is a learning exercise in hardware emulation: it aims to be correct first and readable second, and then as fast as pure Python allows. Its full development history, including what was wrong at each release, how it was diagnosed and why each fix is correct, is written up in the [Developer's Logbook](docs/developer_logbook.html).
+The project is a learning exercise in hardware emulation: it aims to be correct first and readable second, and then as fast as pure Python allows. Its full development history, including what was wrong at each release, how it was diagnosed and why each fix is correct, is written up in the [Developer's Logbook](docs/developer_logbook.html). The [Developer's Guide](docs/developer_guide.html) teaches how a Game Boy works and how SnekBoy models it, from binary numbers to every part of the source, for readers new to emulation.
 
 <img width="320" height="288" alt="SnekBoy running a game intro: a ship in a thunderstorm" src="docs/images/intro.gif" />
 
@@ -19,7 +19,7 @@ The project is a learning exercise in hardware emulation: it aims to be correct 
 | Other hardware | Timer with all edge cases tested by mooneye; OAM DMA; the DMG OAM corruption bug; serial port timing (no link partner); joypad |
 | Sound | All four channels: two square waves, the wave channel and noise. Every register, the frame sequencer, length, sweep, envelope and the DMG's wave RAM access rules, exact to the cycle; 48 kHz stereo, each sample averaged over its interval |
 | Not implemented | Game Boy Color |
-| Debugger | Optional window (`D` key): live disassembly, registers, stack, decoded I/O registers; memory view; tiles, background map and sprites; pause, single-step, code and write breakpoints |
+| Debugger | Optional window (`D` key): live disassembly, registers, stack, decoded I/O registers; memory view; tiles, background map and sprites; a timeline of one frame, exact to the dot; pause, single-step, code and write breakpoints |
 | Speed | Uncapped on Python 3.10, 9 of the 11 commercial games tested emulate clearly faster than the hardware in gameplay, with or without sound; the two Pokémon games run at about full speed. On Python 3.11 all 11 have room to spare with sound on. The window is paced to the hardware's 59.73 fps |
 
 ## Quick start
@@ -95,7 +95,7 @@ The window loop asks the CPU to run 70,224 T-cycles, one frame, with `cpu.run_un
 | mooneye-test-suite (DMG-relevant set) | 94 / 111 | Every failure targets another model (DMG0, MGB, SGB, CGB, AGB) |
 | dmg-acid2 | exact | 0 wrong pixels against the reference image |
 | Mealybug Tearoom (DMG set) | 19 / 24 | The other 5 differ by 2-148 pixels of 23,040: WX = 0 with fine scroll, a window toggled with WX = LY, pixel 0 after a sprite at X < 8 |
-| Unit tests (pytest) | 1036 / 1036 | — |
+| Unit tests (pytest) | 1053 / 1053 | — |
 
 The mooneye and Mealybug Tearoom ROMs are not included in this repository.
 
@@ -107,7 +107,7 @@ Measured by a harness on a set of 11 commercial games covering every supported m
 |---|---|---|
 | 3.10, sound off | 61 to 235 | 9 of 11 clearly; the two Pokémon games at about full speed (57-65 across days) |
 | 3.10, sound on | 58 to 180 | 9 of 11; the two Pokémon games at 58-62 |
-| 3.11, sound on | the slowest three 91 to 113 | 11 of 11 |
+| 3.11, sound on | the slowest three 87 to 110 | 11 of 11 |
 
 Sound costs about 9% on average while it plays (the samples are computed only then) and nothing measurable when off. Python 3.11 runs SnekBoy 1.4-1.7× faster than 3.10 and is recommended. Games that wait for the next frame with `HALT`, or in a loop that polls a flag in RAM, LY or STAT, run fastest: those waits are skipped. The games that cost the most per emulated frame are the ones that do the most work in their own code.
 
@@ -115,7 +115,7 @@ Sound costs about 9% on average while it plays (the samples are computed only th
 
 ```bash
 pip install pytest
-python -m pytest tests            # 1036 unit tests, about three minutes
+python -m pytest tests            # 1053 unit tests, about three minutes
 python tests/run_all_test_roms.py # 19 Blargg ROMs from test_roms/, about two minutes
 ```
 
@@ -132,7 +132,7 @@ Press `D` while a game runs to open a second window showing what the game is doi
 | CPU (F1) | Disassembly around the current instruction (`>`), with how many times each line ran in the last frame (`x412`); click a line to set or clear a breakpoint (`*`). Registers, flags, IME, cycle count, LY; the stack; recent instructions with the T-cycle each started on; the I/O registers decoded into words |
 | Memory (F2) | Any address range in hex and text, with bytes that changed highlighted. Buttons for each region, a Go to box, the cartridge's current ROM and RAM bank. Click a byte to set or clear a write breakpoint |
 | Video (F3) | All 384 tiles; the background map with the visible screen outlined; the palettes; the 40 sprites with position, tile and flags, marking those off screen or dropped by the 10-per-line limit. Point at a tile or the map to see its address |
-| Timeline (F4) | One captured frame, line by line and dot by dot: the PPU mode at every point, the STAT interrupt line, HALT, the CPU's reads and writes of video memory, OAM and the hardware registers (blocked ones in red), interrupt requests and dispatches, LY=LYC and OAM DMA. Point at it for the line's drawing time and what happened there; the events and accesses are also listed in order. `C` or Capture records the next frame, running or paused; Live captures about 3 frames a second while the tab is shown |
+| Timeline (F4) | One captured frame, line by line and dot by dot: the PPU mode at every point, the STAT interrupt line, HALT, the CPU's reads and writes of video memory, OAM and the hardware registers (blocked ones in red), interrupt requests (including requests for one already pending) and dispatches, LY=LYC and OAM DMA, each at its exact line and dot. Point at it for the line's drawing time and what happened there; the events and accesses are also listed in order. `C` or Capture records the next frame, running or paused; Live captures about 3 frames a second while the tab is shown. A capture steps the PPU one dot at a time, so it takes about a tenth of a second |
 
 | Key | Action |
 |---|---|
@@ -157,7 +157,8 @@ A code breakpoint stops the game just before that instruction runs; a write brea
 
 | Document | Contents |
 |---|---|
-| [Developer's Logbook](docs/developer_logbook.html) | Every release from 0.1 to 0.9.12, and a step-by-step chapter on how the sound was built: the state of the emulator, the problems and their diagnosis, each fix with the hardware behaviour behind it, and how it was verified. Open it in a browser. |
+| [Developer's Guide](docs/developer_guide.html) | A course from zero to reading the whole source: numbers and bits, then the CPU, interrupts and timer, memory, cartridges, graphics, PPU timing, sound, the frame loop, speed techniques, the debugger, testing and a map of the repository. Each chapter explains the hardware, shows the code that models it (checked against the source by a test) and ends with questions. Open it in a browser. |
+| [Developer's Logbook](docs/developer_logbook.html) | Every release from 0.1 to 1.0.0: the state of the emulator, the problems and their diagnosis, each fix with the hardware behaviour behind it, and how it was verified. Open it in a browser. |
 | [docs/architecture.md](docs/architecture.md) | How the emulator is built: components, timing model, frame loop, optimisations |
 | [docs/gameboy_reference.md](docs/gameboy_reference.md) | Compact Game Boy hardware reference: memory map, registers, timings |
 | [docs/opcode_reference.md](docs/opcode_reference.md) | Instruction groups with cycles and flag effects |
@@ -167,9 +168,9 @@ A code breakpoint stops the game just before that instruction runs; a write brea
 
 ## Versioning
 
-**Current version: 0.9.12 (Mid-line raster effects).** Register changes made while a line is being drawn (scroll, palettes, LCDC, window position) now take effect from the right pixel: such lines are drawn dot by dot, other lines are still drawn in one go. 19 of the 24 DMG Mealybug Tearoom tests match hardware screenshots exactly (was 1); the others differ by a few pixels. Video memory after the simulated boot holds the logo as the boot ROM leaves it. Speed is unchanged except where a game uses the effect.
+**Current version: 1.0.0 (Complete DMG).** The emulator covers the original Game Boy as planned: CPU, timer, interrupts, PPU with mid-line effects, OAM DMA, serial timing, all four sound channels and the common mappers, timed to the memory access. 1.0.0 adds the [Developer's Guide](docs/developer_guide.html), makes the debugger's timeline exact to the dot, and re-verifies the whole emulator: every test suite, the 11 games and dmg-acid2 against 0.9.12 (identical), planted bugs in every part, and speed. Emulation is unchanged from 0.9.12.
 
-Releases are numbered 0.x while features and accuracy are being built. From 0.9 onwards, performance and polish releases are numbered 0.9.1, 0.9.2 and so on until 1.0. Each release is a tagged merge of one pull request. [CHANGELOG.md](CHANGELOG.md) lists every release, and the [Developer's Logbook](docs/developer_logbook.html) explains each one in depth.
+Releases were numbered 0.x while features and accuracy were being built, and 0.9.1 to 0.9.12 for performance and polish on the way to 1.0. Later releases (save states, more cartridge types, the link cable) will be 1.x. Each release is a tagged merge of one pull request. [CHANGELOG.md](CHANGELOG.md) lists every release, and the [Developer's Logbook](docs/developer_logbook.html) explains each one in depth.
 
 ## References
 

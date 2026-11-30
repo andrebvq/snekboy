@@ -1,6 +1,6 @@
 # Architecture
 
-How SnekBoy is built, component by component. For the history behind each design choice, see the [Developer's Logbook](developer_logbook.html).
+How SnekBoy is built, component by component. For the history behind each design choice, see the [Developer's Logbook](developer_logbook.html); for a guided course through the hardware and this code, the [Developer's Guide](developer_guide.html).
 
 ## Overview
 
@@ -161,7 +161,7 @@ The APU's state changes only at register writes and frame-sequencer ticks; both 
 | Disassembler | `disasm.py` | Text from the opcode table; CB opcodes from their bit pattern; I/O addresses by name. `peek()` reads memory without side effects |
 | I/O decoder | `io_decode.py` | Hardware registers explained in words |
 | Video decoder | `video.py` | Tiles, background maps and sprites as colour numbers, from VRAM and OAM; tiles are decoded again only when their 16 bytes change |
-| Timeline | `timeline.py` | Records one frame: PPU state every M-cycle, CPU accesses to VRAM, OAM and I/O, interrupt requests and dispatches |
+| Timeline | `timeline.py` | Records one frame: PPU state every dot, CPU accesses to VRAM, OAM and I/O, interrupt requests and dispatches |
 | Window | `window.py` | A second pygame window (SDL2 window API) with CPU, Memory, Video and Timeline tabs; only the visible tab is drawn, every other frame while the game runs. It sees each event first and keeps only its own clicks and typing, so game keys and D/F5-F8 work from either window |
 
 **Breakpoints** need no support in the CPU core. The hook runs at the top of the frame loop, where all CPU state is already stored in the CPU object. On a breakpoint it raises `BreakpointHit`, and `run_until_cycle` settles the owed timer and PPU cycles in its `finally`. The caller therefore sees the machine exactly as plain stepping would leave it before that instruction. Resuming passes the breakpoint once.
@@ -170,7 +170,7 @@ The APU's state changes only at register writes and frame-sequencer ticks; both 
 
 **Write breakpoints** wrap `memory.write_byte` only while at least one is set and the window is open; every CPU write goes through it (`cpu._write`). A watched write is noted, and the hook raises `BreakpointHit` before the next instruction, so the stop is exact in the same way. Writes the hardware makes directly in the memory array (DIV, TIMA, OAM DMA) are not seen. An existing wrapper, such as the tracer's, stays underneath and is restored.
 
-**The timeline** captures from the start of line 0 for 70,224 T-cycles. During the capture the CPU runs through `step()` (no lazy sync), and temporary instance wrappers do the recording: `cpu._advance` advances the timer and PPU one M-cycle at a time and samples the PPU after each; `memory.read_byte`/`write_byte` record CPU accesses to VRAM, OAM and I/O, which the core has already caught up to, so their line and dot are exact; `cpu._service_interrupt` records dispatches; the PPU's line renderer records each line's drawing time and its parts. A sample covers the 4 dots before the PPU position, with the state as they began, so the diagram is exact to one M-cycle. Interrupt requests are rising IF bits, and the CPU's own IF writes are excluded. Accesses made by the core itself (the interrupt machinery, a STAT write that raises the interrupt) count as hardware, not as CPU accesses. The wrappers are removed when the capture ends, putting back any that were there before (a write breakpoint's).
+**The timeline** captures from the start of line 0 for 70,224 T-cycles. During the capture the CPU runs through `step()` (no lazy sync), and temporary instance wrappers do the recording: `cpu._advance` advances the timer one M-cycle at a time, and `ppu.step` advances the PPU one dot at a time, recording each dot's state and any change of mode, LY=LYC, VBlank, LCD, DMA or HALT at the line and dot where it happens; `memory.read_byte`/`write_byte` record CPU accesses to VRAM, OAM and I/O, which the core has already caught up to, so their line and dot are exact; `cpu._service_interrupt` records dispatches; the PPU's line renderer records each line's drawing time and its parts. The diagram has one sample per dot. Interrupt requests are recorded by wrapping the request function (the CPU's, and the PPU's and joypad's callbacks), so a request for an interrupt already pending in IF is recorded too, and marked as such; the CPU's own IF writes are not requests. A capture takes about 0.13 s per frame. Accesses made by the core itself (the interrupt machinery, a STAT write that raises the interrupt) count as hardware, not as CPU accesses. The wrappers are removed when the capture ends, putting back any that were there before (a write breakpoint's).
 
 With the window closed, the hook is `None`, `write_byte` is not wrapped, and the frame loop runs unchanged.
 

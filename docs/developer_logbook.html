@@ -71,7 +71,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .line-h{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px 18px;align-items:baseline;margin-bottom:14px}
 .line-h b{font-size:16px}
 .line-h span{font-size:13px;color:var(--mute)}
-.rl{display:grid;grid-template-columns:repeat(21,minmax(0,1fr));gap:4px;position:relative}
+.rl{display:grid;grid-template-columns:repeat(22,minmax(0,1fr));gap:4px;position:relative}
 .rl a{display:grid;grid-template-rows:auto auto 92px 92px;gap:6px;text-decoration:none;color:var(--ink);text-align:center;font-size:13px;padding:4px 2px;border-radius:5px}
 .rl a:hover{background:var(--bg)}
 .rl .dot{width:18px;height:18px;border-radius:50%;margin:0 auto;border:4px solid var(--ink);background:var(--bg);position:relative;z-index:1}
@@ -137,8 +137,10 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
     <li><a href="#v0-9-11"><b>0.9.11</b><span>Sound, part 2</span></a></li>
     <li class="grp">Graphics</li>
     <li><a href="#v0-9-12"><b>0.9.12</b><span>Mid-line effects</span></a></li>
+    <li class="grp">Release</li>
+    <li><a href="#v1-0-0"><b>1.0.0</b><span>Complete DMG</span></a></li>
     <li class="grp">Reference</li>
-    <li><a class="t" href="#sound"><b>—</b><span>Sound, step by step</span></a></li>
+    <li><a class="t" href="developer_guide.html#sound"><b>—</b><span>Sound, step by step (Developer's Guide)</span></a></li>
     <li><a class="t" href="#speed"><b>—</b><span>Speed, all releases</span></a></li>
     <li><a class="t" href="#method"><b>—</b><span>Verification method</span></a></li>
     <li><a class="t" href="#next"><b>—</b><span>Open problems</span></a></li>
@@ -163,7 +165,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
   </div>
 
   <h2>Two phases</h2>
-  <p><b>0.2 to 0.7 made the emulator correct.</b> A full code review at the 0.1 milestone produced the work list. Each release took one hardware area, fixed it against Pan Docs and the test ROMs, and confirmed that nothing else changed. <b>0.8 to 0.9.2, 0.9.6 and 0.9.9 made it fast without changing behaviour.</b> <a href="#speed">Speed, all releases</a> collects every change. Every optimisation had to reproduce the previous release instruction for instruction across twelve games. <b>0.9.10 and 0.9.11 added the sound</b>; <a href="#sound">Sound, step by step</a> explains it from the beginning.</p>
+  <p><b>0.2 to 0.7 made the emulator correct.</b> A full code review at the 0.1 milestone produced the work list. Each release took one hardware area, fixed it against Pan Docs and the test ROMs, and confirmed that nothing else changed. <b>0.8 to 0.9.2, 0.9.6 and 0.9.9 made it fast without changing behaviour.</b> <a href="#speed">Speed, all releases</a> collects every change. Every optimisation had to reproduce the previous release instruction for instruction across twelve games. <b>0.9.10 and 0.9.11 added the sound</b>; <a href="developer_guide.html#sound">Sound, step by step</a> (in the Developer's Guide) explains it from the beginning.</p>
   <div class="scroll"><table>
     <thead><tr><th>Release</th><th>Theme</th><th class="n">Blargg /33</th><th class="n">mooneye /111</th><th class="n">Unit tests</th><th class="n">Tetris fps</th></tr></thead>
     <tbody id="ovt"></tbody>
@@ -1015,7 +1017,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 <article id="v0-9-10">
   <p class="ver">0.9.10 · PR #21 · Sound, part 1</p>
   <h1>The first sound: registers, timing and two square waves</h1>
-  <p class="lede">Until now SnekBoy was silent: the sound registers were plain memory. 0.9.10 adds the audio processing unit (APU). Every register and the timing of all four channels are emulated, so games and test ROMs read back what the hardware would show. The two square-wave channels, which carry most melodies, are heard. The wave and noise channels follow in 0.9.11. The beginner's walk-through of how the sound was built is in <a href="#sound">Sound, step by step</a>.</p>
+  <p class="lede">Until now SnekBoy was silent: the sound registers were plain memory. 0.9.10 adds the audio processing unit (APU). Every register and the timing of all four channels are emulated, so games and test ROMs read back what the hardware would show. The two square-wave channels, which carry most melodies, are heard. The wave and noise channels follow in 0.9.11. The beginner's walk-through of how the sound was built is in <a href="developer_guide.html#sound">Sound, step by step</a> (in the Developer's Guide).</p>
   <div class="figs">
     <div class="fig-n"><b>9 of 12</b><span>Blargg <code>dmg_sound</code> tests pass (was 0); the other 3 test the wave channel</span></div>
     <div class="fig-n"><b>2 of 4</b><span>channels audible: the two square waves</span></div>
@@ -1071,7 +1073,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 <article id="v0-9-11">
   <p class="ver">0.9.11 · PR #22 · Sound, part 2</p>
   <h1>All four channels: the wave, the noise, and the timing of wave RAM</h1>
-  <p class="lede">0.9.10 played the two square-wave channels. 0.9.11 adds the other two: the wave channel, which plays a shape the game draws in wave RAM (often bass lines), and the noise channel (drums, explosions, wind). The DMG's rules for reaching wave RAM while the wave channel plays are emulated to the cycle, and every Blargg sound test now passes. The test ROM runner in the repository was also fixed. The full explanation, for beginners, is in <a href="#sound">Sound, step by step</a>, steps 9 to 12.</p>
+  <p class="lede">0.9.10 played the two square-wave channels. 0.9.11 adds the other two: the wave channel, which plays a shape the game draws in wave RAM (often bass lines), and the noise channel (drums, explosions, wind). The DMG's rules for reaching wave RAM while the wave channel plays are emulated to the cycle, and every Blargg sound test now passes. The test ROM runner in the repository was also fixed. The full explanation, for beginners, is in <a href="developer_guide.html#sound">Sound, step by step</a> (in the Developer's Guide), steps 9 to 12.</p>
   <div class="figs">
     <div class="fig-n"><b>13 of 13</b><span>Blargg <code>dmg_sound</code>: 12 singles and the combined ROM (was 9)</span></div>
     <div class="fig-n"><b>4 of 4</b><span>sound channels heard</span></div>
@@ -1220,190 +1222,47 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
   <div class="take"><h3>Takeaway</h3><p>Picture tests are unforgiving and precise: each band edge is a measurement of one dot. Measuring effects one at a time, and running mooneye alongside, ruled out hypotheses that fit one suite and broke the other. The equivalence test (with no write, the new path must equal the old one) turned three hidden disagreements into decisions instead of surprises.</p></div>
 </article>
 
-<!-- ============================================================ SOUND -->
-<article id="sound">
-  <p class="ver">Reference · 0.9.10, 0.9.11</p>
-  <h1>Sound, step by step</h1>
-  <p class="lede">A walk through how SnekBoy's sound was built, for a reader who has never written audio code. Each step says what the hardware does, where that is documented, what SnekBoy does, and why it was done that way rather than another. Steps 1 to 3 are background; steps 4 to 8 follow the order in which the code was written in 0.9.10 (the square channels), steps 9 to 11 the order of 0.9.11 (the wave and noise channels).</p>
+<!-- ============================================================ 1.0.0 -->
+<article id="v1-0-0">
+  <p class="ver">1.0.0 · PR #24 · Complete DMG</p>
+  <h1>A guide to the code, a timeline to the dot, and everything checked again</h1>
+  <p class="lede">1.0.0 adds no emulation. The original Game Boy was complete with 0.9.12, so this release does three things: it writes the <a href="developer_guide.html">Developer's Guide</a>, which teaches the hardware and the code from the beginning; it makes the debugger's timeline exact to the dot; and it re-verifies the whole emulator, including planting bugs in every part to test the tests.</p>
+  <div class="figs">
+    <div class="fig-n"><b>14</b><span>chapters in the Developer's Guide, with 53 code excerpts checked against the source by a test</span></div>
+    <div class="fig-n"><b>1 dot</b><span>timeline resolution (0.9.5 to 0.9.12: 4 dots)</span></div>
+    <div class="fig-n"><b>26 of 27</b><span>planted bugs caught; the last cannot change anything a program sees</span></div>
+  </div>
 
-  <h2>1. What a computer needs to make sound</h2>
-  <p>A loudspeaker is a cone that moves forward and back. Sound is the air pressure that movement makes. A computer moves the cone by sending the sound card a long list of numbers, <i>samples</i>, each one the cone's position at one moment. The sound card turns each number into a voltage at a fixed rate, the <i>sample rate</i>.</p>
+  <h2>The Developer's Guide</h2>
+  <p>The logbook tells what changed and why, release by release. It assumes you know the machine. The guide is the other half: a course for someone who has never looked inside a Game Boy, ending with being able to read any file in <code>src/</code>. Its 14 chapters go from binary numbers through the CPU, interrupts and timer, memory, cartridges, graphics, PPU timing and sound, to running a frame, speed, the debugger, testing and a map of the repository. Each explains the hardware first, then shows the code that models it, says why it is written that way, and ends with questions with hidden answers.</p>
+  <div class="fix"><h3>Excerpts that can't go stale</h3><dl>
+    <dt>Problem</dt><dd>A guide that quotes code is wrong the day the code changes, and nobody notices.</dd>
+    <dt>How</dt><dd>The guide is built from parts in which each excerpt is a placeholder: a file, the excerpt's first line, its length. The build copies the lines from the source. <code>tests/test_developer_guide.py</code> then checks that every excerpt in the page still appears, line for line, in its file. It checks text, not line numbers, so code can move; captions name functions, not lines, for the same reason.</dd>
+    <dt>Moved</dt><dd>"Sound, step by step", written for the logbook in 0.9.10 and 0.9.11, is now the guide's chapter 9; the logbook links to it.</dd>
+  </dl></div>
+
+  <h2>The timeline, exact to the dot</h2>
+  <div class="fix"><h3>From M-cycles to dots</h3><dl>
+    <dt>Before</dt><dd>The capture advanced the PPU with the timer, one M-cycle (4 dots) at a time, and took one sample per M-cycle; events were placed at the M-cycle in which they happened.</dd>
+    <dt>How</dt><dd>During a capture, the PPU's <code>step</code> is wrapped to advance one dot at a time, recording each dot's state and any change at its exact line and dot. The emulation is the same: the PPU gives the same results however its steps are cut, which is what lazy sync already relies on.</dd>
+    <dt>Requests</dt><dd>Interrupt requests used to be found as IF bits that rose, so a request for an interrupt already pending was invisible. Now the request function itself is wrapped (the CPU's, and the PPU's and joypad's callbacks), and a repeated request is listed as "(already pending)". The timer's overflow was the one source that set IF directly; it now calls the request function like the others.</dd>
+    <dt>Cost</dt><dd>A capture takes about 0.13 s per frame instead of 0.06 s. It only runs on <kbd>C</kbd> or in Live mode.</dd>
+  </dl></div>
+
+  <h2>Checking everything again</h2>
   <ul>
-    <li><b>Sample rate.</b> SnekBoy uses 48,000 samples per second, the most common rate of PC sound cards. A rate can only describe tones below half of it (the <i>Nyquist frequency</i>, here 24,000 Hz), comfortably above human hearing (about 20,000 Hz at best).</li>
-    <li><b>Sample size.</b> Each sample is a 16-bit signed integer, −32,768 to 32,767. 0 is the cone at rest.</li>
-    <li><b>Stereo.</b> Left and right samples alternate: L, R, L, R. One <i>frame</i> of audio (not to be confused with a video frame) is one L and one R.</li>
+    <li>Unit tests: 1053 pass.</li>
+    <li>The 11 games and dmg-acid2 against 0.9.12: state fingerprints, screenshots and instruction traces identical. (One trace first looked different: Pokémon Gold had rewritten its save file between the two runs. Run from the same save, the two versions match.)</li>
+    <li>Blargg 31 of 33, mooneye 94 of 111, Mealybug Tearoom 19 of 24 with the same pixel counts: unchanged.</li>
+    <li>Speed on Python 3.10 (sound off and on, two alternating rounds) and 3.11: unchanged within run-to-run noise.</li>
   </ul>
-  <p>A steady tone is a pattern that repeats. A pattern that repeats 440 times a second is the note A. The Game Boy's main sound is the simplest repeating pattern there is: a <i>square wave</i>, which jumps between two levels.</p>
-
-  <h2>2. The Game Boy's sound hardware</h2>
-  <p>The APU (audio processing unit) is part of the CPU chip. It has four channels, each a small sound generator, mixed into a left and a right output.</p>
-  <div class="scroll"><table><thead><tr><th>Channel</th><th>Makes</th><th>Registers</th><th>In SnekBoy</th></tr></thead><tbody>
-    <tr><td>1</td><td>Square wave, with a <i>sweep</i> that slides the pitch up or down</td><td>NR10-NR14 (FF10-FF14)</td><td>Heard from 0.9.10</td></tr>
-    <tr><td>2</td><td>Square wave</td><td>NR21-NR24 (FF16-FF19)</td><td>Heard from 0.9.10</td></tr>
-    <tr><td>3</td><td>Any shape: plays 32 4-bit samples from wave RAM (FF30-FF3F)</td><td>NR30-NR34 (FF1A-FF1E)</td><td>Heard from 0.9.11</td></tr>
-    <tr><td>4</td><td>Noise, from a shift register</td><td>NR41-NR44 (FF20-FF23)</td><td>Heard from 0.9.11</td></tr>
-    <tr><td>Control</td><td>Master volume (NR50), which channel goes left or right (NR51), power and status (NR52)</td><td>FF24-FF26</td><td>All</td></tr>
-  </tbody></table></div>
-  <p>Each channel has a register ending in 4 (NR14, NR24, …) whose bit 7 <i>triggers</i> it: starts the note from the beginning. Bit 6 turns on its <i>length counter</i>, which stops the note after a set time. NR52 bit 7 switches the whole APU on and off; its bits 0 to 3 can be read to see which channels are still playing, and games do read them.</p>
-  <p>Sources used throughout: <b>Pan Docs</b>, the community reference for the Game Boy (sections "Audio" and "Audio Registers"); the <b>gbdev wiki</b> page "Gameboy sound hardware", which documents the obscure behaviour in detail; and <b>Blargg's <code>dmg_sound</code></b> test ROMs, twelve programs that check that behaviour on a real DMG and print Passed or Failed. Their source code, in <code>test_roms/dmg_sound/source</code>, shows exactly what each test expects.</p>
-
-  <h2>3. One square channel, worked with numbers</h2>
-  <p>A square channel steps through an 8-step <i>duty pattern</i> of highs (1) and lows (0). NRx1 bits 6-7 choose one of four:</p>
-  <div class="scroll"><table><thead><tr><th>Duty</th><th>Pattern</th><th>High</th></tr></thead><tbody>
-    <tr><td>0</td><td><code>0 0 0 0 0 0 0 1</code></td><td class="n">12.5%</td></tr>
-    <tr><td>1</td><td><code>1 0 0 0 0 0 0 1</code></td><td class="n">25%</td></tr>
-    <tr><td>2</td><td><code>1 0 0 0 0 1 1 1</code></td><td class="n">50%</td></tr>
-    <tr><td>3</td><td><code>0 1 1 1 1 1 1 0</code></td><td class="n">75%</td></tr>
-  </tbody></table></div>
-  <figure style="margin:0 0 18px">
-    <svg viewBox="0 0 660 150" role="img" aria-label="Duty 2 pattern drawn as a square wave over 8 steps" style="width:100%;height:auto;display:block">
-      <g font-family="IBM Plex Mono, monospace" font-size="13" fill="var(--mute)">
-        <text x="0" y="34">high</text><text x="0" y="114">low</text>
-      </g>
-      <path d="M50,30 H120 V110 H400 V30 H610" fill="none" stroke="var(--mag)" stroke-width="4"/>
-      <g stroke="var(--rule)" stroke-dasharray="3 4">
-        <path d="M120,20 V122M190,20 V122M260,20 V122M330,20 V122M400,20 V122M470,20 V122M540,20 V122M610,20 V122"/>
-      </g>
-      <g font-family="IBM Plex Mono, monospace" font-size="13" fill="var(--ink)" text-anchor="middle">
-        <text x="85" y="140">0</text><text x="155" y="140">1</text><text x="225" y="140">2</text><text x="295" y="140">3</text><text x="365" y="140">4</text><text x="435" y="140">5</text><text x="505" y="140">6</text><text x="575" y="140">7</text>
-      </g>
-    </svg>
-    <figcaption style="font-size:14px;color:var(--mute)">One wave of duty 2: eight steps, each (2048 − x) × 4 T-cycles long.</figcaption>
-  </figure>
-  <p>How fast it steps comes from an 11-bit number x, the <i>frequency</i>: the low 8 bits in NRx3 and the top 3 in NRx4. Each step lasts (2048 − x) × 4 T-cycles (the CPU clock runs at 4,194,304 T-cycles per second). Worked for x = 1750:</p>
-  <ul>
-    <li>one step: (2048 − 1750) × 4 = <b>1,192 T-cycles</b>;</li>
-    <li>one wave, 8 steps: 9,536 T-cycles;</li>
-    <li>waves per second: 4,194,304 / 9,536 = <b>439.8 Hz</b>, the note A. In general, 131,072 / (2048 − x) Hz.</li>
-  </ul>
-  <p>The output is the duty bit times the channel's <i>volume</i>, 0 to 15. The volume starts at NRx2 bits 4-7 when the channel is triggered and is then changed by the <i>envelope</i> (NRx2 bits 0-3: direction and speed). The channel's DAC, the part that turns the digital level into a voltage, is on only if NRx2 bits 3-7 are not all 0; when it is off, the channel is off too.</p>
-  <p>The Game Boy's DAC outputs a high voltage for 0 and a low one for 15, and a capacitor then removes the average. SnekBoy goes straight to the result: +volume when the duty bit is high, −volume when it is low, centred on 0, which is what reaches the speaker after the capacitor.</p>
-
-  <h2>4. The frame sequencer: the APU's own clock</h2>
-  <p><b>Hardware.</b> Length, sweep and envelope don't run at the tone's speed. A separate clock, the frame sequencer, ticks 512 times a second and goes round 8 steps (Pan Docs, "Audio Details"; gbdev wiki, "Frame Sequencer"):</p>
-  <div class="scroll"><table><thead><tr><th>Step</th><th>0</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th><th>7</th><th>Rate</th></tr></thead><tbody>
-    <tr><td>Length counter</td><td>clock</td><td></td><td>clock</td><td></td><td>clock</td><td></td><td>clock</td><td></td><td class="n">256 Hz</td></tr>
-    <tr><td>Sweep (channel 1)</td><td></td><td></td><td>clock</td><td></td><td></td><td></td><td>clock</td><td></td><td class="n">128 Hz</td></tr>
-    <tr><td>Envelope</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td>clock</td><td class="n">64 Hz</td></tr>
-  </tbody></table></div>
-  <p>The tick is not a separate oscillator: it happens when bit 4 of DIV goes from 1 to 0. DIV is the top byte of the CPU's 16-bit system counter, so that is bit 12 of the counter, every 8,192 T-cycles. A game that writes DIV resets the counter, and if bit 12 was 1 that is a falling edge too: an extra tick. Blargg's tests rely on this to line themselves up with the sequencer.</p>
-  <p><b>What SnekBoy does.</b> This was written first, before any sound, because everything else hangs on it. The timer code already advances the system counter, and since 0.9.1 it does so in batches (lazy sync). Falling edges of bit 12 in a batch from counter <code>old</code> to <code>new</code> are counted like the timer's own edges: <code>(new &gt;&gt; 13) − (old &gt;&gt; 13)</code>. Each is applied at its own cycle, which <code>APU.ticks</code> works out. The per-cycle path checks bit 12 directly; a DIV write checks it before clearing the counter.</p>
-  <p><b>Why.</b> The alternative, an APU timer that counts its own cycles, would drift from the system counter after a DIV write, which is exactly what <code>dmg_sound</code> 07 and 08 test. Taking the edge from the counter makes the extra tick fall out for free. The first unit tests compared the batched count with the per-cycle count on random programs, before the APU did anything else.</p>
-
-  <h2>5. Registers and their quirks</h2>
-  <p><b>What SnekBoy does.</b> Next, every register write: duty, length, envelope, frequency, trigger, sweep, panning, power. The behaviour that is easy to get wrong, each from the gbdev wiki and checked by a <code>dmg_sound</code> test:</p>
-  <ul>
-    <li>Turning on the length counter in NRx4 when the next step does not clock it (an odd step) clocks it once at once (test 02, 03).</li>
-    <li>A trigger with the length at 0 restarts it at 64 (256 for the wave channel), or one less in that same odd-step case (03).</li>
-    <li>The sweep computes the new frequency at once on a trigger, and turns the channel off if it would exceed 2047, even before the first sweep clock (04, 05, 06). Switching from subtract to add mode after a subtraction has been used turns the channel off (05).</li>
-    <li>NR52 off clears every register from FF10 to FF25 and ignores writes to them, except, on the DMG only, the length counters (08, 11). NR52 on restarts the frame sequencer at step 0 (07).</li>
-    <li>Reads return 1 for bits a register does not have and for write-only bits (01). That mask was already in the memory code; what test 01 needed new was that writes while powered off are ignored.</li>
-  </ul>
-  <p><b>Why in this order.</b> These are what a game can <i>observe</i>: NR52's channel bits change when a length counter runs out or a sweep overflows. They must be exact to the cycle, sound or no sound, and the test ROMs can check them without listening. With registers and ticks right, 9 of the 12 tests passed before a single sample was made.</p>
-
-  <h2>6. Exact events, lazy samples</h2>
-  <p><b>The obvious design, and why not.</b> A hardware-like APU updates every channel on every T-cycle: 4.2 million times a second. In Python one update costs about a microsecond, so that alone would take four seconds per emulated second.</p>
-  <p><b>The observation.</b> A channel's output changes only at two kinds of event: a register write and a frame-sequencer tick. Between two events it is a fixed function of time: the duty step advances every period, volume and frequency don't change. A game makes a few hundred writes a second; the sequencer ticks 512 times. So the APU applies those events at their exact cycle (that keeps NR52 exact) and computes the <i>samples</i> for the stretch between them only when the stretch ends: before every write, before every tick, and at the end of each video frame.</p>
-  <p>The duty position is kept the same way. Each square channel stores its current step and the cycle of its next <i>edge</i>. To know the step at time t, count the whole periods since that edge. A frequency write first brings the position up to the write's time, because the step in progress ends at the time set by the old period (the reference test found this; see <a href="#v0-9-10">0.9.10</a>).</p>
-  <p><b>Lazy in a second sense.</b> Samples are only made when someone will play them. The test ROM runner, the benchmarks and every headless check never open a sound device, so the APU keeps its registers exact and computes no samples at all. That is why no test ROM got slower.</p>
-
-  <h2>7. From 4 MHz to 48 kHz: downsampling and aliasing</h2>
-  <p>The channel changes on T-cycles; the sound card wants a sample every 4,194,304 / 48,000 = <b>87.38 T-cycles</b>. Turning a fast signal into a slower one is <i>downsampling</i>. Two ways were built and measured.</p>
-  <ul>
-    <li><b>Point sampling:</b> each sample is the wave's value at one instant. Simple and cheap.</li>
-    <li><b>Box filter:</b> each sample is the wave's <i>average</i> over its 87.38 cycles. A square wave is flat between edges, so the average is a weighted sum of a few steps, computed exactly from running totals of the duty pattern, not by summing cycles.</li>
-  </ul>
-  <p>They sound the same for normal notes. They differ for very high ones. A tone above 24,000 Hz cannot be described at 48,000 samples a second, and point sampling doesn't drop it: it <i>folds</i> it back to a lower, audible frequency (<i>aliasing</i>). A game that writes such a value gets no audible tone on the hardware. Measured with SnekBoy's own channel code, one second at volume 15:</p>
-  <div class="scroll"><table><thead><tr><th class="n">x</th><th class="n">Real tone</th><th>Point sampling gives</th><th>Box filter gives</th></tr></thead><tbody>
-    <tr><td class="n">1750</td><td class="n">440 Hz</td><td>440 Hz, full level</td><td>440 Hz, full level (99%)</td></tr>
-    <tr><td class="n">2040</td><td class="n">16,384 Hz</td><td>16,384 Hz, full level</td><td>16,384 Hz, 74%</td></tr>
-    <tr><td class="n">2045</td><td class="n">43,691 Hz (inaudible)</td><td><b>4,310 Hz, full level</b>: a loud whistle</td><td>4,310 Hz at 9%</td></tr>
-    <tr><td class="n">2047</td><td class="n">131,072 Hz (inaudible)</td><td><b>12,930 Hz, full level</b></td><td>Silence</td></tr>
-  </tbody></table></div>
-  <p>Cost, the renderer's own time per video frame (60 per second) in gameplay, with the two square channels of 0.9.10 (four channels: step 11):</p>
-  <div class="scroll"><table><thead><tr><th>Game</th><th class="n">Point sampling</th><th class="n">Box filter</th></tr></thead><tbody>
-    <tr><td>Final Fantasy Legend</td><td class="n">0.70 ms</td><td class="n">1.16 ms</td></tr>
-    <tr><td>Zelda: Link's Awakening</td><td class="n">0.62 ms</td><td class="n">1.03-1.10 ms</td></tr>
-    <tr><td>Tetris</td><td class="n">0.65-0.67 ms</td><td class="n">1.07-1.08 ms</td></tr>
-    <tr><td>Pokémon Red</td><td class="n">0.61-0.62 ms</td><td class="n">1.00-1.03 ms</td></tr>
-    <tr><td>Kirby's Dream Land</td><td class="n">0.29-0.31 ms</td><td class="n">0.48-0.49 ms</td></tr>
-    <tr><td>Pokémon Gold</td><td class="n">0.23-0.24 ms</td><td class="n">0.36-0.39 ms</td></tr>
-    <tr><td>Alleyway</td><td class="n">0.11 ms</td><td class="n">0.15-0.16 ms</td></tr>
-  </tbody></table></div>
-  <p>A first version of the filter cost 50-70% more than point sampling. Rewriting the per-sample arithmetic as list comprehensions over running sums of one wave, and mixing once when both sides get the same channels (the usual case), brought it to the figures above.</p>
-  <p><b>Decision: the box filter.</b> It costs a few tenths of a millisecond more per frame, out of 16.7, and removes loud artefacts that would otherwise come with the games that use those frequencies. Better filters, which look at more than one sample's interval, remove more aliasing but need much more arithmetic per sample in Python; the box filter is the cheapest one that removes the worst cases. The setting is one attribute, <code>APU.filter</code>, and the unit tests check both.</p>
-
-  <h2>8. Two clocks: getting samples to the sound card</h2>
-  <p><b>The problem.</b> The emulator makes frames at 59.73 per second, timed by the computer's clock (0.9.7). Each frame gives 70,224 / 87.38 = 803.7 samples. The sound card plays exactly 48,000 a second by <i>its own</i> crystal. No two crystals agree exactly: a difference of 0.1% is 48 samples a second. Too few samples and the buffer runs dry (a click or gap); too many and it fills, and the sound lags further and further behind the picture.</p>
-  <p><b>What SnekBoy does.</b></p>
-  <ul>
-    <li>SDL's audio device API, through pygame 2's <code>pygame._sdl2.audio.AudioDevice</code>, calls SnekBoy from its own thread whenever the sound card needs the next 512 frames of audio. SnekBoy answers from a queue protected by a lock (<code>src/audio.py</code>).</li>
-    <li>The queue starts with 2,400 frames of silence (50 ms), the <i>target</i>.</li>
-    <li>After each video frame, the number of samples the next frame makes is adjusted in proportion to how far the queue is from the target, by at most ±0.5%: <code>cycles_per_sample = 4194304 / (48000 × ratio)</code>. This is <i>dynamic rate control</i>, the method RetroArch uses (Hans-Kristian Arntzen, "Dynamic Rate Control for Retro Game Emulators", 2012). A 0.5% change in pitch is below what the ear can notice.</li>
-    <li>If the queue runs dry (the debugger paused the game, the window was dragged, the game is too slow for full speed), the sound card gets silence for that moment, and the queue is topped up to the target with silence at the end of the frame, as at start-up. Rate control alone would take 0.5% a frame, about ten seconds, to refill it, crackling all the while. If emulation stalls the other way, samples beyond 200 ms are dropped.</li>
-  </ul>
-  <p><b>What was rejected.</b></p>
-  <div class="scroll"><table><thead><tr><th>Option</th><th>Why not</th></tr></thead><tbody>
-    <tr><td><code>pygame.mixer</code> with <code>Channel.queue</code> of short <code>Sound</code> objects</td><td>Only one sound can wait in the queue, so a frame's samples must arrive before the previous ones end, with no way to see how full the buffer is: nothing to steer the rate with. Gaps at every late frame.</td></tr>
-    <tr><td>Let the sound card set the pace (wait for the buffer instead of the clock)</td><td>Exact for sound, but the frame pacing of 0.9.7 would depend on the sound card, and video frames would come at uneven times. With no device or with sound muted, a second pacing method would be needed anyway.</td></tr>
-    <tr><td>Fixed 800 samples per frame</td><td>The drift described above: the buffer slowly empties or fills.</td></tr>
-    <tr><td>Rendering every sample during emulation</td><td>See step 6: millions of updates a second.</td></tr>
-  </tbody></table></div>
-  <p><b>Muting.</b> M mutes: the APU stops computing samples and the queue gets silence of the same length, so unmuting continues without a jump. <code>--no-sound</code> never opens the device.</p>
-
-  <h2>9. The wave channel</h2>
-  <p><b>Hardware.</b> Channel 3 plays any shape the game draws: 32 samples of 4 bits each, stored two to a byte in wave RAM (FF30-FF3F), high nibble first. It steps to the next sample every (2048 − x) × 2 T-cycles, so a whole wave of 32 samples takes 64 × (2048 − x) cycles. Worked for x = 1750: 596 cycles per sample, 19,072 per wave, <b>219.9 Hz</b>, an octave below a square channel with the same x. It has no envelope; NR32 sets the volume to one of four steps: mute, 100%, 50% or 25%, done by shifting each 4-bit sample right by 4, 0, 1 or 2 bits. NR30 bit 7 powers its DAC. Pan Docs, "Sound Channel 3 — Wave output".</p>
-  <p><b>The sample buffer.</b> The channel doesn't read wave RAM continuously. At each step it moves to the next position and reads the byte holding that sample into a one-byte buffer; what it outputs is the buffered byte's high or low nibble. Two consequences matter for timing (gbdev wiki, "Obscure Behavior"):</p>
-  <ul>
-    <li>A trigger resets the position to 0 but does not reload the buffer. Until the first read, the channel plays the old buffer, and the first read is of position <i>1</i>: sample 0 is skipped the first time round. That first read comes one period plus 6 T-cycles after the trigger.</li>
-    <li>On the DMG, while the channel plays, the CPU can only reach wave RAM at the moment the channel reads it, and then only the byte being read, whatever address it uses. At any other moment reads give 0xFF and writes are lost. Retriggering the channel just before it reads a sample corrupts the start of wave RAM: the first byte, or the first four, are overwritten with the bytes it was about to read.</li>
-  </ul>
-  <p><b>What SnekBoy does.</b> The channel keeps the same three things as a square channel, its position, the time of its next edge, and now the buffer, plus the time of its last read. A CPU access to wave RAM while it plays first brings the position up to date, then checks how long ago the last read was.</p>
-  <p><b>How the exact timing was found.</b> Pan Docs and the gbdev wiki describe these effects but not their timing to the cycle. Blargg's <code>dmg_sound</code> 09, 10 and 12 pin it down: each starts the channel 69 times, one 2-cycle step earlier each time, reads, writes or retriggers at a fixed moment, and checks a checksum of all 69 results. The timing comes down to three numbers, which are constants at the top of <code>src/apu.py</code>:</p>
-  <div class="scroll"><table><thead><tr><th>Constant</th><th class="n">Value</th><th>Meaning</th><th>Found by</th></tr></thead><tbody>
-    <tr><td><code>WAVE_TRIGGER_DELAY</code></td><td class="n">6</td><td>Extra T-cycles before the first read after a trigger</td><td>First candidate tried: 3 cycles of the APU's 2 MHz clock; test 09 passed with it</td></tr>
-    <tr><td><code>WAVE_ACCESS_WINDOW</code></td><td class="n">2</td><td>T-cycles after a read during which the CPU reaches wave RAM</td><td>One 2 MHz APU cycle; tests 09 and 12 passed with it</td></tr>
-    <tr><td><code>WAVE_CORRUPT_LEAD</code></td><td class="n">1</td><td>A retrigger 1 or 2 T-cycles before a read corrupts wave RAM</td><td>Searched: test 10 passes with the window starting 1 or 2 cycles before the read (its triggers fall only on even distances) and fails for every other start from −2 to 6; 1 to 2 cycles is one 2 MHz APU cycle</td></tr>
-  </tbody></table></div>
-  <p>A test ROM used this way is an oracle: it can't say what the right number is, but it says yes or no to each candidate, and the candidates are few. The unit tests then pin the found behaviour down directly (which cycles can reach wave RAM after a trigger, and what a retrigger copies).</p>
-  <p><b>Output.</b> Each sample becomes 2 × (sample &gt;&gt; shift) − (15 &gt;&gt; shift): centred on 0 in the same units as the squares' ±volume, so all channels mix at the right relative loudness. For rendering, the channel is the same shape as a square channel: a value held until the next edge (the buffered nibble), then a repeating list of levels, one per period, now 32 of them read from wave RAM. That list is computed again only when wave RAM or the volume changes.</p>
-
-  <h2>10. The noise channel</h2>
-  <p><b>Hardware.</b> Channel 4 makes noise with a 15-bit <i>linear-feedback shift register</i> (LFSR). On each clock it takes bit 0 XOR bit 1, shifts the whole register right by one and puts that bit in at the top (bit 14); in 7-bit mode (NR43 bit 3) it also puts it into bit 6. The output is high while bit 0 is 0. A trigger sets every bit to 1. The clock runs every <i>divisor</i> × 2<sup>shift</sup> T-cycles, from NR43: divisor 8 for code 0, otherwise 16 × code; with shift 14 or 15 it gets no clocks at all. The fastest is every 8 cycles, 524,288 clocks a second. It has the same envelope as the squares. Pan Docs, "Sound Channel 4 — Noise"; gbdev wiki, "Noise Channel".</p>
-  <p><b>The problem.</b> Clocking the register one step at a time in Python would cost half a million operations a second for the high hiss that games use for cymbals: more than the whole rest of the APU.</p>
-  <p><b>The observation.</b> The register's sequence doesn't depend on anything but its starting state. From 0x7FFF, the 15-bit register runs through every one of the 32,767 non-zero values and then repeats (a <i>maximal-length</i> LFSR). So SnekBoy works it out once at start-up: the 32,767 states in order, a table from each state to its place in the order, each state's output level, and the running sums of those levels. Clocking the register n times is then moving n places in the table. And for rendering, noise is the same shape as the other channels: a held value until the next edge, then a repeating list of levels, 32,767 long instead of 8 or 32.</p>
-  <p><b>7-bit mode</b> needs one more fact. Bits 0 to 6 then form a register of their own, with 127 states; the bits above them are overwritten within 8 clocks by the bit shifted in. So to jump n clocks ahead, bits 0-6 jump n − 8 places in the 127-state table, and the last 8 clocks are run for real, which rebuilds the upper bits exactly. A unit test checks the jump against clocking one step at a time on random states and counts. One state is special: bits 0-6 all 0 stay 0 for ever in 7-bit mode, and the output stays high.</p>
-  <p><b>Why not something simpler.</b> Random numbers would sound similar for the 15-bit mode, but not the same: in 7-bit mode the 127-step sequence repeats quickly enough to be heard as a buzzing, pitched tone, and random numbers can't reproduce that. The tables cost 32,767 entries of memory, built in a few milliseconds at start-up, and nothing per clock.</p>
-
-  <h2>11. Four channels, one renderer</h2>
-  <p>With steps 9 and 10, all three kinds of channel have the same shape: a value held until the next edge, then a repeating list of levels, one per period. So one function, <code>_pattern</code>, renders all of them, with point sampling or the box filter of step 7. Its exact average needs only the running sums of the list, which are fixed for the squares and the noise and cached for the wave.</p>
-  <ul>
-    <li><b>Mixing running totals.</b> Instead of each channel's samples, each channel returns its running total (its integral, sample by sample), already scaled by its volume. The channels are added as totals, and the difference from one total to the next, which is the sample, is taken once for the mixed sound. That saves two passes over the samples per channel.</li>
-    <li><b>Positions computed, not accumulated.</b> The first version found each sample's position in the pattern by adding the same small step again and again. In floating point that drifts by about 10<sup>−15</sup>, enough for a sample exactly on an edge to land just before it and take the old value. The new filter test, which compares against an average one T-cycle at a time, found it. Each position is now computed from its own sample time, which is exact whenever the time is a whole number of cycles.</li>
-    <li><b>Loudness.</b> Four channels at level 15, times master volume 8, times the scale of 64, is at most 30,720, inside a 16-bit sample's 32,767, so nothing clips. The loudest peak in the games checked was 27,136.</li>
-  </ul>
-  <p>Cost with four channels, the renderer's own time per video frame in gameplay (box filter):</p>
-  <div class="scroll"><table><thead><tr><th>Game</th><th class="n">Two channels (0.9.10)</th><th class="n">Four channels (0.9.11)</th></tr></thead><tbody>
-    <tr><td>Tetris</td><td class="n">1.07-1.08 ms</td><td class="n">1.56 ms</td></tr>
-    <tr><td>Pokémon Red</td><td class="n">1.00-1.03 ms</td><td class="n">1.41-1.44 ms</td></tr>
-    <tr><td>Final Fantasy Legend</td><td class="n">1.16 ms</td><td class="n">1.36-1.38 ms</td></tr>
-    <tr><td>Zelda: Link's Awakening</td><td class="n">1.03-1.10 ms</td><td class="n">0.99-1.01 ms</td></tr>
-    <tr><td>Kirby's Dream Land</td><td class="n">0.48-0.49 ms</td><td class="n">0.92-0.93 ms</td></tr>
-    <tr><td>Pokémon Gold</td><td class="n">0.36-0.39 ms</td><td class="n">0.46-0.49 ms</td></tr>
-    <tr><td>Alleyway</td><td class="n">0.15-0.16 ms</td><td class="n">0.44-0.46 ms</td></tr>
-  </tbody></table></div>
-  <p>The first four-channel version cost up to 1.8 ms. Mixing running totals, computing the sample times once for all channels, keeping the wave levels until wave RAM changes, and splitting each channel's samples at the edge instead of testing every sample brought it to the figures above: under 10% of a 16.7 ms frame. The noise channel costs no more than a square channel, whatever its clock rate, because nothing is done per clock.</p>
-
-  <h2>12. How it was tested</h2>
-  <ul>
-    <li><b>Test ROMs</b> for what a game can see: all 12 <code>dmg_sound</code> singles and the combined ROM (01-08 and 11 from 0.9.10, 09, 10 and 12 from 0.9.11).</li>
-    <li><b>A reference renderer</b> for what is heard: a slow loop in the test file that follows every channel one T-cycle at a time with its own counters (the squares' duty step, the wave channel's position and buffer, the noise register clocked one step at a time), on random scripts of register writes, and takes a sample whenever the sample clock passes. The real renderer must produce exactly the same numbers, for all four channels. It found the frequency-change bug of step 6.</li>
-    <li><b>A numerical filter check:</b> the box filter against an average computed one T-cycle at a time, for all three kinds of channel. It found the rounding error of step 11.</li>
-    <li><b>Rate control</b> simulated with a sound card 0.3% fast or slow: the buffer settles at the target instead of drifting.</li>
-    <li><b>Planted bugs:</b> deliberate errors, one at a time, each of which must make a test or a test ROM fail (see <a href="#v0-9-10">0.9.10</a> and <a href="#v0-9-11">0.9.11</a>).</li>
-    <li><b>Listening</b>, last, before each release: games played in the window with sound, muted and unmuted, and started with <code>--no-sound</code>.</li>
-  </ul>
-  <div class="note"><h4>What is approximated</h4><p>The hardware's output capacitor, which slowly removes any constant level, is replaced by centring each channel on 0. The difference is only heard as a click when a channel's DAC is switched on or off. Writes to the volume register while a channel plays, which on the hardware nudge the volume in odd ways ("zombie mode"), only set the envelope for the next trigger. No test ROM or game checked so far depends on either.</p></div>
+  <div class="fix"><h3>27 planted bugs, in every part</h3><dl>
+    <dt>How</dt><dd>One deliberate error at a time, in a copy of the code: the CPU's flags and EI delay, interrupt vectors and priority, the timer, echo RAM, DMA, serial, the three mappers, the PPU's sprite limit, STAT and line 153, the sound's length, divisor and sweep, the joypad, frame pacing, lazy sync, the HALT skip and the timeline. The whole unit suite runs on each.</dd>
+    <dt>Found</dt><dd>20 caught. The 7 survivors pointed at gaps: no unit test of the plain HALT bug, of interrupt priority, of the timer requesting its interrupt, of channel 1's length written while the sound is off, of the sweep step, or of the joypad's edge (its test file was a script with no test functions). Six now have a unit test that fails on them; the test ROMs had caught three.</dd>
+    <dt>Equivalent</dt><dd>One change, letting lazy sync defer one M-cycle further towards a TIMA overflow, survived a new test that puts overflows at every point of an instruction, and every ROM. It can't be seen: the overflow shows only a cycle later, in the reload and the IF bit, and every read catches up first. That test stays: it is the first to check timer interrupts in the frame loop.</dd>
+    <dt>Lesson</dt><dd>The new guide test must be left out of such runs: a bug planted in a quoted line fails it whatever the bug does.</dd>
+  </dl></div>
+  <div class="take"><h3>Takeaway</h3><p>A long-lived suite still had holes in the oldest code: behaviours that the test ROMs had always covered, so nobody wrote unit tests for them. Planting bugs everywhere, not just in new code, found them in an afternoon.</p></div>
 </article>
 
 <!-- ============================================================ SPEED -->
@@ -1598,12 +1457,14 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 <article id="next">
   <p class="ver">Reference</p>
   <h1>Open problems</h1>
-  <p class="lede">What 0.9.12 does not do, and what would be needed.</p>
+  <p class="lede">What 1.0.0 does not do, and what would be needed. Features planned after 1.0, and the Game Boy Color, which is out of scope, are listed last.</p>
   <div class="scroll"><table><thead><tr><th>Item</th><th>State</th><th>What it would take</th></tr></thead><tbody>
     <tr><td>Sound output stage</td><td>The output capacitor is replaced by centring each channel; volume writes while a channel plays ("zombie mode") only set the next trigger's envelope</td><td>A per-sample high-pass filter on the mix (a loop per sample in Python), and the DMG's zombie-mode volume changes</td></tr>
     <tr><td>Speed in gameplay</td><td>On Python 3.10 the two Pokémon games run at about 58-64 fps, with or without sound: about full speed; on 3.11 all above 90 with sound on</td><td>No wait left to skip in that game: its own code and per-line STAT interrupts. Python 3.11, or faster instruction handling in general</td></tr>
     <tr><td>Mid-line edge cases</td><td>5 of the 24 DMG Mealybug Tearoom tests differ by 2-148 pixels: WX = 0 with fine scroll, the window toggled with WX = LY, pixel 0 right after a sprite at X &lt; 8. The two DMG revisions' reference screenshots disagree on some of these</td><td>Hardware measurements of these cases; the remaining differences are each one or two dots</td></tr>
-    <tr><td>Timeline detail</td><td>4-dot resolution; a request for an interrupt already pending is not shown</td><td>Hooks inside the PPU's event steps and the interrupt request function, at a cost to speed only while capturing</td></tr>
+    <tr><td>Save states</td><td>Planned after 1.0</td><td>Serialising every component's state, including the lazily owed cycles and the APU's pending changes</td></tr>
+    <tr><td>More cartridge types</td><td>Planned after 1.0: MBC6, MBC7, HuC1, HuC3, MMM01, the camera</td><td>A class per mapper in <code>cartridge.py</code>; MBC7 also needs the accelerometer</td></tr>
+    <tr><td>Link cable</td><td>Planned after 1.0; the serial port runs with no partner</td><td>A second emulator instance or a network peer, exchanging bytes at the transfer's end</td></tr>
     <tr><td>Game Boy Color</td><td>Out of scope</td><td>Double speed, VRAM and WRAM banks, colour palettes, HDMA</td></tr>
   </tbody></table></div>
 </article>
@@ -1633,8 +1494,9 @@ const R=[
  ['v0-9-9','0.9.9','Speed 3.10',31,94,'738',235.0],
  ['v0-9-10','0.9.10','Sound 1',31,94,'827',null],
  ['v0-9-11','0.9.11','Sound 2',31,94,'867',null],
- ['v0-9-12','0.9.12','Mid-line',31,94,'1036',null]];
-const THEME={'0.1':'First milestone','0.2':'Memory map','0.3':'Cartridge mappers','0.4':'Speed, part 1','0.5':'Interrupts and timer','0.6':'Graphics (PPU)','0.7':'Timing','0.8':'CPU speed','0.9':'Handlers, HALT skip','0.9.1':'Lazy sync','0.9.2':'Frame loop','0.9.3':'Debugger','0.9.4':'Memory and video','0.9.5':'Timeline','0.9.6':'Speed in gameplay','0.9.7':'Frame pacing','0.9.8':'Remaining DMG hardware','0.9.9':'Speed on Python 3.10','0.9.10':'Sound, part 1','0.9.11':'Sound, part 2','0.9.12':'Mid-line raster effects'};
+ ['v0-9-12','0.9.12','Mid-line',31,94,'1036',null],
+ ['v1-0-0','1.0.0','Complete DMG',31,94,'1053',null]];
+const THEME={'0.1':'First milestone','0.2':'Memory map','0.3':'Cartridge mappers','0.4':'Speed, part 1','0.5':'Interrupts and timer','0.6':'Graphics (PPU)','0.7':'Timing','0.8':'CPU speed','0.9':'Handlers, HALT skip','0.9.1':'Lazy sync','0.9.2':'Frame loop','0.9.3':'Debugger','0.9.4':'Memory and video','0.9.5':'Timeline','0.9.6':'Speed in gameplay','0.9.7':'Frame pacing','0.9.8':'Remaining DMG hardware','0.9.9':'Speed on Python 3.10','0.9.10':'Sound, part 1','0.9.11':'Sound, part 2','0.9.12':'Mid-line raster effects','1.0.0':'Guide, timeline, re-verification'};
 const maxM=111,maxF=60;
 document.getElementById('rl').innerHTML=R.map(r=>{
   const m=r[4]/maxM*100, f=r[6]==null?0:Math.min(r[6],maxF)/maxF*100;
