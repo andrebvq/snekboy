@@ -4,7 +4,7 @@
 
 ```bash
 pip install pytest
-python -m pytest tests                 # all 867 unit tests, about three minutes
+python -m pytest tests                 # all 1036 unit tests, about three minutes
 python -m pytest tests/test_ppu.py -q  # one file
 python tests/run_all_test_roms.py      # 19 Blargg ROMs from test_roms/, about two minutes
 ```
@@ -22,7 +22,8 @@ python tests/run_all_test_roms.py      # 19 Blargg ROMs from test_roms/, about t
 | `test_timing.py` | 7 | Per-access timing, OAM DMA window and restart, serial transfer, joypad interrupt |
 | `test_halt_skip.py` | 1 | HALT skip-ahead against one-M-cycle idling, 60 random timer/PPU setups |
 | `test_poll_skip.py` | 268 | Polling-loop skip against executing the loop, on 60 random programs (three loop shapes, random interrupts, STAT sources, LYC and timer; handlers record DIV and LY); loops that write, read other I/O (DIV, P1) or change registers are not skipped; the interrupt horizon against a conservative one (every PPU event) on programs that poll and halt, and never past the first enabled request when only the hardware is advanced |
-| `test_render_bytes.py` | 30 | Line drawing against 0.9.5's list-based drawing (kept in the test) on random video memory, OAM and registers, over three frames with OAM, tile data and registers changed between lines: screen, background colour numbers, drawing time, window line |
+| `test_ppu_line.py` | 169 | The dot-by-dot line drawer against the whole-line renderer on 150 random lines (sprites, window, scroll, LCDC bits); line length with fine scroll; the sprite stall for each position in a tile; a palette write and an SCX write mid-line; when a drawer is made and finished; line 0's earlier start; the boot logo in VRAM; sprites switched off mid-line (a fetched sprite hidden, a waiting fetch dropped) |
+| `test_render_bytes.py` | 30 | Line drawing against 0.9.5's list-based drawing (kept in the test, with 0.9.12's window rule) on random video memory, OAM and registers, over three frames with OAM, tile data and registers changed between lines: screen, background colour numbers, drawing time, window line |
 | `test_io_poll_skip.py` | 229 | Loops waiting on LY or STAT (seven shapes) skipped against executed, on 60 random programs with interrupts, LYC and the LCD sometimes off; every shape is actually skipped; `dots_to_ly_change` against stepping, from random points and from every dot of lines 151-153 and 0; serial transfers in the fast path against the exact path, alone and in 40 programs that wait by flag, HALT or SC |
 | `test_lazy_sync.py` | 3 | The frame loop against plain `step()` on random I/O programs: registers before every instruction, the timing of every I/O access, final timer/PPU state and screen |
 | `test_ppu.py` | 17 | Tile addressing, window, sprite priority, LCD off/on, STAT line, mode-3 length, line 153 |

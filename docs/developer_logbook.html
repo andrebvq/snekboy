@@ -71,7 +71,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .line-h{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px 18px;align-items:baseline;margin-bottom:14px}
 .line-h b{font-size:16px}
 .line-h span{font-size:13px;color:var(--mute)}
-.rl{display:grid;grid-template-columns:repeat(20,minmax(0,1fr));gap:4px;position:relative}
+.rl{display:grid;grid-template-columns:repeat(21,minmax(0,1fr));gap:4px;position:relative}
 .rl a{display:grid;grid-template-rows:auto auto 92px 92px;gap:6px;text-decoration:none;color:var(--ink);text-align:center;font-size:13px;padding:4px 2px;border-radius:5px}
 .rl a:hover{background:var(--bg)}
 .rl .dot{width:18px;height:18px;border-radius:50%;margin:0 auto;border:4px solid var(--ink);background:var(--bg);position:relative;z-index:1}
@@ -135,6 +135,8 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
     <li class="grp">Sound</li>
     <li><a href="#v0-9-10"><b>0.9.10</b><span>Sound, part 1</span></a></li>
     <li><a href="#v0-9-11"><b>0.9.11</b><span>Sound, part 2</span></a></li>
+    <li class="grp">Graphics</li>
+    <li><a href="#v0-9-12"><b>0.9.12</b><span>Mid-line effects</span></a></li>
     <li class="grp">Reference</li>
     <li><a class="t" href="#sound"><b>—</b><span>Sound, step by step</span></a></li>
     <li><a class="t" href="#speed"><b>—</b><span>Speed, all releases</span></a></li>
@@ -148,7 +150,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 <article id="overview">
   <p class="ver">Overview</p>
   <h1>From a crashing Tetris to every DMG acceptance test</h1>
-  <p class="lede">SnekBoy 0.1 ran its CPU tests but crashed Tetris, had no cartridge mappers and ran at about a tenth of full speed. Nineteen releases later, it passes every mooneye test that applies to the DMG (94), every non-sound Blargg test except one that needs Game Boy Color double speed, and dmg-acid2, plays every game tested, emulates 10 of 11 faster than full speed in pure Python on 3.10 (the eleventh at about full speed) and all of them on 3.11, has a debugger that shows the game's code, data and timing as it runs, and plays all four sound channels.</p>
+  <p class="lede">SnekBoy 0.1 ran its CPU tests but crashed Tetris, had no cartridge mappers and ran at about a tenth of full speed. Twenty releases later, it passes every mooneye test that applies to the DMG (94), every non-sound Blargg test except one that needs Game Boy Color double speed, and dmg-acid2, plays every game tested, emulates 10 of 11 faster than full speed in pure Python on 3.10 (the eleventh at about full speed) and all of them on 3.11, has a debugger that shows the game's code, data and timing as it runs, plays all four sound channels, and shows register changes made in the middle of a line at the right pixel.</p>
   <p>This logbook records each release: the state of the emulator at the time, what was wrong, how each problem was diagnosed, why the fix matches the hardware, and how the result was verified. It is written for readers who want to learn how the Game Boy works, and how an emulator is checked, from the problems this one actually had.</p>
 
   <div class="line" aria-label="Release line">
@@ -1127,6 +1129,97 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
   <div class="take"><h3>Takeaway</h3><p>A test ROM that checks a checksum can't explain a failure, but it can judge a guess. When documentation describes an effect without its exact timing, a few constants and a short search against the ROM find it, and unit tests then pin the found behaviour down so it can't drift. And a cost that has to be paid on every access, even a single comparison, is worth a look at everything else that access pays for.</p></div>
 </article>
 
+<!-- ============================================================ 0.9.12 -->
+<article id="v0-9-12">
+  <p class="ver">0.9.12 · PR #23 · Mid-line raster effects</p>
+  <h1>Drawing a line dot by dot, only when a program changes it</h1>
+  <p class="lede">Until 0.9.11 SnekBoy drew each line in one go when pixel transfer began, from the register values of that moment. The real PPU outputs one pixel per dot over the next 172 to 289 dots, so a program that changes the scroll, a palette, LCDC or the window position while a line is being drawn changes only the pixels after that moment. 0.9.12 reproduces this. Lines without such a change are still drawn in one go, so ordinary games pay nothing for it. Three of the eleven games tested do it: Alleyway changes SCY on about 0.7 lines per frame, Zelda SCX, Wario Land II SCY.</p>
+  <div class="figs">
+    <div class="fig-n"><b>19 of 24</b><span>Mealybug Tearoom DMG tests exact against hardware screenshots (0.9.11: 1)</span></div>
+    <div class="fig-n"><b>0 of 2,000</b><span>random lines where the dot-by-dot drawer and the whole-line renderer disagree</span></div>
+    <div class="fig-n"><b>22 of 22</b><span>planted bugs caught</span></div>
+  </div>
+
+  <h2>The test ROMs</h2>
+  <p>Matt Currie's <a href="https://github.com/mattcurrie/mealybug-tearoom-tests">Mealybug Tearoom tests</a> change one register at a time during pixel transfer, with sprites placed so the write falls on different dots of the background fetch. Each test ends on <code>LD B,B</code>, and the screen is compared with screenshots taken from DMG hardware, pixel by pixel. They are a strict measure: one dot off moves a whole band of pixels. The repository also has short notes on what the author found (which stage reads which bit).</p>
+
+  <h2>What was built</h2>
+  <div class="fix"><h3>A line drawer for the lines that need one</h3><dl>
+    <dt>How</dt><dd>Before a write changes LCDC, SCY, SCX, BGP, OBP0, OBP1 or WX during pixel transfer, the memory code calls the PPU. The first such write on a line creates a <code>LineDrawer</code> (<code>src/ppu_line.py</code>), which replays the line from the start of pixel transfer, one dot at a time, with the old values, up to the write; then the write lands. The drawer continues at the next write or at the end of the line. The approach is the same as the sound's: the work happens only when a register changes, and up to that exact moment.</dd>
+    <dt>Model</dt><dd>The DMG's pipeline (Pan Docs, "Rendering" and "Pixel FIFO"):
+      <ul>
+        <li>A fetcher reads a tile number and the tile row's two bytes, 2 dots each, and refills a FIFO that empties one pixel per dot.</li>
+        <li>The first tile is fetched and thrown away, and SCX's low 3 bits throw away that many more pixels.</li>
+        <li>Sprites stall output while their rows are fetched.</li>
+        <li>The window restarts the fetcher.</li>
+        <li>The palettes and the background enable bit apply as each pixel leaves.</li>
+      </ul></dd>
+    <dt>Check</dt><dd>With no write, the drawer must give exactly what the whole-line renderer gives. A test compares them on random lines (tiles, maps, 40 sprites, window, scroll, all LCDC bits). It found three disagreements, each a real question, settled below.</dd>
+  </dl></div>
+
+  <h2>Fitting the timing, one effect at a time</h2>
+  <p>Each test isolates one effect. The method was the one used for the sound: model the mechanism, then find its timing by comparing against the hardware screenshots, and keep only what works across all tests.</p>
+  <div class="fix"><h3>Palettes: a 13-pixel band from writes 12 dots apart</h3><dl>
+    <dt>Seen</dt><dd>The test writes a palette, then the old one back 12 cycles later. Hardware shows 13 pixels in the new colour.</dd>
+    <dt>Cause</dt><dd>On the DMG, for the dot a palette write takes, the PPU reads the old and new values ORed together. Restoring the old palette therefore keeps the new colour for one more dot.</dd>
+  </dl></div>
+  <div class="fix"><h3>Sprites drew nothing: the boot logo</h3><dl>
+    <dt>Seen</dt><dd>The sprite tests showed no sprites at all.</dd>
+    <dt>Cause</dt><dd>They use tile $19, the ® mark that the DMG boot ROM leaves in video memory next to the Nintendo logo. SnekBoy simulates the boot and had left VRAM empty. VRAM after the boot now holds the logo, decoded from the cartridge header the way the boot ROM does it (each 4-bit half widened to 8 pixels and written to two rows), the ® tile, and their map entries (Pan Docs, "Power Up Sequence").</dd>
+  </dl></div>
+  <div class="fix"><h3>Sprite stall: measured per position</h3><dl>
+    <dt>Found</dt><dd>With a sprite at each X from 1 to 18, the band edges give the stall directly: 6 + max(0, 5 − k) dots, k the sprite's position in its background tile. That is Pan Docs' "Mode 3 length" formula. The drawer had counted the dot that finds the sprite separately, and considered the fetcher finished one dot late. With both fixed, the stall matches for every k.</dd>
+  </dl></div>
+  <div class="fix"><h3>Line 0: three hypotheses</h3><dl>
+    <dt>Seen</dt><dd>Line 0 was 4 pixels off in every test, all other lines exact. The test code itself compensates for line 0 being 4 cycles different.</dd>
+    <dt>Tried</dt><dd>Each hypothesis was checked against mooneye's 20 DMG PPU and timing tests as well as Mealybug:
+      <ul>
+        <li>Line 0's interrupt 4 dots later: broke mooneye <code>intr_1_2_timing</code>.</li>
+        <li>The mode 2 interrupt of lines 1-143 one dot early (as SameBoy describes): no effect at the CPU's 4-dot resolution.</li>
+        <li>The same, 4 dots early: broke five mooneye tests.</li>
+      </ul></dd>
+    <dt>Kept</dt><dd>Line 0 starts pixel transfer 4 dots earlier relative to its interrupt (first tried in the wrong direction). This fits both suites; mooneye doesn't measure line 0's mode 3.</dd>
+  </dl></div>
+  <div class="fix"><h3>The dot a write takes</h3><dl>
+    <dt>Found</dt><dd>SCX and SCY fit only if the fetcher sees a write one dot later than the pixels leaving do. Moving the fetcher's reads to the second dot of each step made it worse (the opposite direction). So for the dot a write takes, the fetcher still reads the old value. The same holds for the LCDC bits it reads (map, tile data, window), and for the background and sprite enable bits at output. The sprite search sees a write at once. With that, the scroll, map, tile-data and window-map tests all pass exactly.</dd>
+  </dl></div>
+  <div class="fix"><h3>Sprite size, sprite enable, the window</h3><dl>
+    <dt>Size</dt><dd>Mixed-shade sprites on hardware show that the two bytes of a sprite's row are read at different dots, each with the size bit of that dot.</dd>
+    <dt>Enable</dt><dd>Several behaviours:
+      <ul>
+        <li>A sprite already fetched is hidden if sprites are off when its pixels leave.</li>
+        <li>A sprite still waiting for the fetcher is dropped if sprites go off.</li>
+        <li>Switching sprites off and on for 8 cycles shortens the line.</li>
+      </ul></dd>
+    <dt>Window</dt><dd>Several behaviours:
+      <ul>
+        <li>WX is seen a dot after the write.</li>
+        <li>Switching the window off ends it at the next tile fetch.</li>
+        <li>Switching it back on restarts it on its next row.</li>
+        <li>When WX matches again while the window is showing, just as the fetcher is about to read a window tile number, one extra pixel of colour 0 appears (the test notes call these "reactivation zero pixels").</li>
+      </ul></dd>
+  </dl></div>
+  <div class="fix"><h3>Three rules settled by the equivalence test</h3><dl>
+    <dt>Rules</dt><dd>
+      <ul>
+        <li>With the background off (LCDC bit 0), the screen is white whatever BGP says (Pan Docs).</li>
+        <li>In that state the window still starts and its line counter still advances; the whole-line renderer used to skip it. On the DMG only the window bit decides, as in SameBoy.</li>
+        <li>With WX below 7 and fine scroll, the scrolled-out pixels are extra off-screen positions before x = 0, not pixels taken from the window.</li>
+      </ul>
+      After these, 0 of 2,000 random lines differ.</dd>
+  </dl></div>
+
+  <h2>Results</h2>
+  <ul>
+    <li>Mealybug Tearoom: 19 of 24 DMG tests exact (0.9.11: 1). The other five are within 2 to 148 pixels of 23,040; see <a href="#next">Open problems</a>.</li>
+    <li>Every game's instruction trace is unchanged. The screens of two games change by a few pixels of one line: Wario Land II under the title frame, and Zelda where the sky meets the sea, where the game changes the scroll during the last pixels of the line.</li>
+    <li>mooneye 94 and Blargg unchanged; 169 new unit tests (1036).</li>
+    <li>22 planted bugs in the new code. Two survived at first, both about sprites switched off mid-line, which only two inexact tests touch; direct unit tests now catch them.</li>
+    <li>Speed (uncapped, Python 3.10, alternating against 0.9.11): within run-to-run noise for ten games. Alleyway is 4-6% slower, because its mid-line lines are now drawn dot by dot.</li>
+  </ul>
+  <div class="take"><h3>Takeaway</h3><p>Picture tests are unforgiving and precise: each band edge is a measurement of one dot. Measuring effects one at a time, and running mooneye alongside, ruled out hypotheses that fit one suite and broke the other. The equivalence test (with no write, the new path must equal the old one) turned three hidden disagreements into decisions instead of surprises.</p></div>
+</article>
+
 <!-- ============================================================ SOUND -->
 <article id="sound">
   <p class="ver">Reference · 0.9.10, 0.9.11</p>
@@ -1339,6 +1432,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
     <tr><td>0.9.9</td><td>LY/STAT loops skipped, serial in the fast path, sprite table</td><td class="n">235</td><td class="n">153</td></tr>
     <tr><td>0.9.10</td><td>(sound: a cost, not a speed-up) sound off / sound on</td><td class="n">—</td><td class="n">148 / 128</td></tr>
     <tr><td>0.9.11</td><td>(four sound channels; faster I/O register reads) sound off / sound on</td><td class="n">—</td><td class="n">141 / 124</td></tr>
+    <tr><td>0.9.12</td><td>(mid-line drawing, only on lines that need it) sound off / sound on</td><td class="n">—</td><td class="n">147 / 122</td></tr>
   </tbody></table></div>
   <p>Each row was measured when its release was made. Absolute numbers move a few percent with the machine's state from day to day; in the 0.9.9 session, 0.9.8 measured 176 over the first 360 frames and 114-131 in gameplay. Gains between versions come from alternating runs in one session.</p>
 
@@ -1504,11 +1598,11 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 <article id="next">
   <p class="ver">Reference</p>
   <h1>Open problems</h1>
-  <p class="lede">What 0.9.11 does not do, and what would be needed.</p>
+  <p class="lede">What 0.9.12 does not do, and what would be needed.</p>
   <div class="scroll"><table><thead><tr><th>Item</th><th>State</th><th>What it would take</th></tr></thead><tbody>
     <tr><td>Sound output stage</td><td>The output capacitor is replaced by centring each channel; volume writes while a channel plays ("zombie mode") only set the next trigger's envelope</td><td>A per-sample high-pass filter on the mix (a loop per sample in Python), and the DMG's zombie-mode volume changes</td></tr>
     <tr><td>Speed in gameplay</td><td>On Python 3.10 the two Pokémon games run at about 58-64 fps, with or without sound: about full speed; on 3.11 all above 90 with sound on</td><td>No wait left to skip in that game: its own code and per-line STAT interrupts. Python 3.11, or faster instruction handling in general</td></tr>
-    <tr><td>Mid-line raster effects</td><td>Not shown; lines are drawn whole</td><td>A per-pixel or per-tile fetcher</td></tr>
+    <tr><td>Mid-line edge cases</td><td>5 of the 24 DMG Mealybug Tearoom tests differ by 2-148 pixels: WX = 0 with fine scroll, the window toggled with WX = LY, pixel 0 right after a sprite at X &lt; 8. The two DMG revisions' reference screenshots disagree on some of these</td><td>Hardware measurements of these cases; the remaining differences are each one or two dots</td></tr>
     <tr><td>Timeline detail</td><td>4-dot resolution; a request for an interrupt already pending is not shown</td><td>Hooks inside the PPU's event steps and the interrupt request function, at a cost to speed only while capturing</td></tr>
     <tr><td>Game Boy Color</td><td>Out of scope</td><td>Double speed, VRAM and WRAM banks, colour palettes, HDMA</td></tr>
   </tbody></table></div>
@@ -1538,8 +1632,9 @@ const R=[
  ['v0-9-8','0.9.8','DMG hardware',31,94,'508',194.0],
  ['v0-9-9','0.9.9','Speed 3.10',31,94,'738',235.0],
  ['v0-9-10','0.9.10','Sound 1',31,94,'827',null],
- ['v0-9-11','0.9.11','Sound 2',31,94,'867',null]];
-const THEME={'0.1':'First milestone','0.2':'Memory map','0.3':'Cartridge mappers','0.4':'Speed, part 1','0.5':'Interrupts and timer','0.6':'Graphics (PPU)','0.7':'Timing','0.8':'CPU speed','0.9':'Handlers, HALT skip','0.9.1':'Lazy sync','0.9.2':'Frame loop','0.9.3':'Debugger','0.9.4':'Memory and video','0.9.5':'Timeline','0.9.6':'Speed in gameplay','0.9.7':'Frame pacing','0.9.8':'Remaining DMG hardware','0.9.9':'Speed on Python 3.10','0.9.10':'Sound, part 1','0.9.11':'Sound, part 2'};
+ ['v0-9-11','0.9.11','Sound 2',31,94,'867',null],
+ ['v0-9-12','0.9.12','Mid-line',31,94,'1036',null]];
+const THEME={'0.1':'First milestone','0.2':'Memory map','0.3':'Cartridge mappers','0.4':'Speed, part 1','0.5':'Interrupts and timer','0.6':'Graphics (PPU)','0.7':'Timing','0.8':'CPU speed','0.9':'Handlers, HALT skip','0.9.1':'Lazy sync','0.9.2':'Frame loop','0.9.3':'Debugger','0.9.4':'Memory and video','0.9.5':'Timeline','0.9.6':'Speed in gameplay','0.9.7':'Frame pacing','0.9.8':'Remaining DMG hardware','0.9.9':'Speed on Python 3.10','0.9.10':'Sound, part 1','0.9.11':'Sound, part 2','0.9.12':'Mid-line raster effects'};
 const maxM=111,maxF=60;
 document.getElementById('rl').innerHTML=R.map(r=>{
   const m=r[4]/maxM*100, f=r[6]==null?0:Math.min(r[6],maxF)/maxF*100;

@@ -13,6 +13,7 @@ How SnekBoy is built, component by component. For the history behind each design
 | Memory | `src/memory.py` | Address decoding, I/O registers, OAM DMA, serial port, PPU access locks, boot state |
 | Cartridge | `src/cartridge.py` | Header parsing and the MBC1 (and MBC1 multicart), MBC2, MBC3 (with clock) and MBC5 mappers |
 | PPU | `src/ppu.py` | LCD modes and timing, the STAT interrupt line, line rendering |
+| Line drawer | `src/ppu_line.py` | Dot-by-dot drawing of lines whose display registers change mid-line |
 | APU | `src/apu.py` | Sound registers, frame sequencer, the four channels' state, wave RAM access rules; samples |
 | Audio output | `src/audio.py` | Sample queue, the sound card (SDL audio device), dynamic rate control |
 | Joypad | `src/joypad.py` | The P1 register and the joypad interrupt |
@@ -127,13 +128,15 @@ Between events the edges are counted arithmetically, with `(new >> s) - (old >> 
 
 ## PPU
 
-A line is 456 dots: OAM search (80), pixel transfer (172 plus penalties), HBlank, and lines 144-153 as VBlank. The pixel-transfer length adds fine X scroll (SCX & 7), 6 dots when the window starts, and the sprite stalls, so HBlank and the STAT mode change happen on the right dot.
+A line is 456 dots: OAM search (80; 76 on line 0), pixel transfer (172 plus penalties), HBlank, and lines 144-153 as VBlank. Line 0 starts drawing 4 dots earlier than the others relative to its mode 2 interrupt (`LINE0_DELAY`, fitted to the Mealybug Tearoom tests, whose line-0 code compensates for it; mooneye is unaffected). The pixel-transfer length adds fine X scroll (SCX & 7), 6 dots when the window starts, and the sprite stalls, so HBlank and the STAT mode change happen on the right dot.
 
-- **Rendering is line-based:** the whole line is drawn when pixel transfer starts, from the register values at that moment. Mid-line register changes are not shown (no game tested relies on them). Each 8-pixel tile row is decoded with one table lookup to 8 bytes; the two bytes of that row of every tile are gathered with two strided slices, a line is joined from the decoded rows and coloured through the palette with `bytes.translate`.
-- **Window:** it has its own line counter, which advances only on lines where the window was drawn. It is hidden when LCDC bit 0 is off and shifts left for WX < 7.
+- **Rendering is line-based, with a dot-by-dot path for mid-line changes:** the whole line is drawn when pixel transfer starts, from the register values at that moment. Each 8-pixel tile row is decoded with one table lookup to 8 bytes; the two bytes of that row of every tile are gathered with two strided slices, a line is joined from the decoded rows and coloured through the palette with `bytes.translate`.
+- **Mid-line changes:** a write that changes LCDC, SCY, SCX, BGP, OBP0, OBP1 or WX during pixel transfer (or up to `DRAW_TAIL` dots after STAT shows mode 0) calls `PPU.before_register_write` before the value is stored. The first such write of a line creates a `LineDrawer`, which replays the line from the start of pixel transfer one dot at a time with the old values, up to the write's dot; the write then lands, and the drawer continues at the next write or at the end of the line. Lines without such a write never use it, so games pay nothing for it. The drawer models the DMG pipeline: a fetcher (tile number, two row bytes, 2 dots each; SCX, SCY and the LCDC map/tile bits read at each step), a FIFO emptied one pixel per dot, the thrown-away first tile and SCX's low bits as off-screen positions, sprite stalls of 6 + max(0, 5 - k) dots with the size bit read for each of the sprite's two bytes, the window's 6-dot start, its zero pixel when WX matches again while it shows, and the palettes and BG enable applied as pixels leave. For the dot a write takes, the fetcher and the output stage still see the old value, and a palette reads old | new (`write_transition`). With no write it gives exactly the whole-line result (tested on random lines).
+- **Window:** it has its own line counter, which advances on each line (and each start) where the window starts. With LCDC bit 0 off it still starts but shows blank. It shifts left for WX < 7.
 - **Sprites:** up to 10 per line, chosen in OAM order. The choice for all 144 lines is worked out once and reused while OAM and the sprite height are unchanged (`_sprite_lines`, which compares all 160 OAM bytes before each line, so DMA, CPU writes and the OAM bug all count). Where sprites overlap, lower X and then lower OAM index wins. The behind-background test uses the background colour number, not the shade.
 - **STAT:** the four sources are ORed into one line, and the interrupt fires on its rising edge only. LY shows the next line 4 dots early, and line 153 reads LY 0 after its first dots.
 - **OAM corruption bug:** OAM is 20 rows of 8 bytes, and in mode 2 the PPU reads one row per M-cycle; `oam_scan_row()` gives the row for the M-cycle starting now (rows 1-19 on dots 0-72 of the scan; row 0 is never corrupted). The CPU calls `_oam_bug()` from `_read`/`_write` for any access to 0xFE00-0xFEFF, and `_oam_idu()` where a 16-bit increment or decrement puts such a value on the address bus: INC/DEC rr, the SP update before a push (PUSH, CALL, RST, interrupt dispatch). A read in the same M-cycle as an increment (LD A,(HL±), the first read of POP/RET/RETI) is the "read during increase" case. `corrupt_oam()` applies Pan Docs' formulas.
+- **After the boot ROM:** VRAM holds the logo as the DMG boot ROM leaves it: tiles 1-24 decoded from the cartridge header, the registered mark as tile 25, and their map entries.
 - **LCD off** stops the PPU (LY 0, mode 0, a blank screen). LCD on restarts at line 0, without an OAM search on the first line.
 
 ## APU
@@ -190,6 +193,6 @@ Host inputs are pinned: buttons are scripted, and the MBC3 clock is frozen. Opti
 | Limitation | Effect |
 |---|---|
 | Sound output stage | The output capacitor is replaced by centring each channel; volume writes while a channel plays ("zombie mode") are not emulated |
-| Line-based rendering | Mid-line raster effects are not shown |
+| Mid-line edge cases | 5 of the 24 DMG Mealybug Tearoom tests differ by 2-148 pixels: WX = 0 with fine scroll, a window toggled with WX = LY, and pixel 0 just after a sprite at X < 8 |
 | DMG only | No Game Boy Color mode; dual-mode games run in DMG mode |
 | Speed | On Python 3.10, 1 of the 11 tested games emulates at about full speed in gameplay rather than faster; Python 3.11 is 1.4-1.7× faster |
