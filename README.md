@@ -14,7 +14,7 @@ The project is a learning exercise in hardware emulation: it aims to be correct 
 |---|---|
 | CPU | All 245 defined opcodes and 256 CB opcodes; HALT bug, EI delay and interrupt dispatch as on hardware; the 11 undefined opcodes lock the CPU |
 | Timing | Each memory access happens on its own M-cycle; the timer, PPU and DMA catch up before any access that can observe them |
-| Graphics | Background, window and sprites; pixel-exact on dmg-acid2; mode-3 length varies with scroll, window and sprites |
+| Graphics | Background, window and sprites; pixel-exact on dmg-acid2; mode-3 length varies with scroll, window and sprites; register changes in the middle of a line (scroll, palettes, LCDC, window) take effect at the right pixel |
 | Cartridges | ROM only, MBC1 (including 1 MB multicarts), MBC2, MBC3 (with real-time clock), MBC5; battery saves |
 | Other hardware | Timer with all edge cases tested by mooneye; OAM DMA; the DMG OAM corruption bug; serial port timing (no link partner); joypad |
 | Sound | All four channels: two square waves, the wave channel and noise. Every register, the frame sequencer, length, sweep, envelope and the DMG's wave RAM access rules, exact to the cycle; 48 kHz stereo, each sample averaged over its interval |
@@ -94,9 +94,10 @@ The window loop asks the CPU to run 70,224 T-cycles, one frame, with `cpu.run_un
 | Blargg `oam_bug` | 8 / 9 | `7-timing_effect` alone is too slow to finish (over 40 billion cycles); the combined ROM, which includes it, passes |
 | mooneye-test-suite (DMG-relevant set) | 94 / 111 | Every failure targets another model (DMG0, MGB, SGB, CGB, AGB) |
 | dmg-acid2 | exact | 0 wrong pixels against the reference image |
-| Unit tests (pytest) | 867 / 867 | — |
+| Mealybug Tearoom (DMG set) | 19 / 24 | The other 5 differ by 2-148 pixels of 23,040: WX = 0 with fine scroll, a window toggled with WX = LY, pixel 0 after a sprite at X < 8 |
+| Unit tests (pytest) | 1036 / 1036 | — |
 
-The mooneye ROMs are not included in this repository.
+The mooneye and Mealybug Tearoom ROMs are not included in this repository.
 
 ### Speed
 
@@ -104,8 +105,8 @@ Measured by a harness on a set of 11 commercial games covering every supported m
 
 | Python | Uncapped gameplay fps | Faster than full speed |
 |---|---|---|
-| 3.10, sound off | 63 to 243 | 9 of 11 clearly; the two Pokémon games at about full speed (57-64 across days) |
-| 3.10, sound on | 58 to 177 | 9 of 11; the two Pokémon games at 58-64 |
+| 3.10, sound off | 61 to 235 | 9 of 11 clearly; the two Pokémon games at about full speed (57-65 across days) |
+| 3.10, sound on | 58 to 180 | 9 of 11; the two Pokémon games at 58-62 |
 | 3.11, sound on | the slowest three 91 to 113 | 11 of 11 |
 
 Sound costs about 9% on average while it plays (the samples are computed only then) and nothing measurable when off. Python 3.11 runs SnekBoy 1.4-1.7× faster than 3.10 and is recommended. Games that wait for the next frame with `HALT`, or in a loop that polls a flag in RAM, LY or STAT, run fastest: those waits are skipped. The games that cost the most per emulated frame are the ones that do the most work in their own code.
@@ -114,7 +115,7 @@ Sound costs about 9% on average while it plays (the samples are computed only th
 
 ```bash
 pip install pytest
-python -m pytest tests            # 867 unit tests, about three minutes
+python -m pytest tests            # 1036 unit tests, about three minutes
 python tests/run_all_test_roms.py # 19 Blargg ROMs from test_roms/, about two minutes
 ```
 
@@ -156,7 +157,7 @@ A code breakpoint stops the game just before that instruction runs; a write brea
 
 | Document | Contents |
 |---|---|
-| [Developer's Logbook](docs/developer_logbook.html) | Every release from 0.1 to 0.9.11, and a step-by-step chapter on how the sound was built: the state of the emulator, the problems and their diagnosis, each fix with the hardware behaviour behind it, and how it was verified. Open it in a browser. |
+| [Developer's Logbook](docs/developer_logbook.html) | Every release from 0.1 to 0.9.12, and a step-by-step chapter on how the sound was built: the state of the emulator, the problems and their diagnosis, each fix with the hardware behaviour behind it, and how it was verified. Open it in a browser. |
 | [docs/architecture.md](docs/architecture.md) | How the emulator is built: components, timing model, frame loop, optimisations |
 | [docs/gameboy_reference.md](docs/gameboy_reference.md) | Compact Game Boy hardware reference: memory map, registers, timings |
 | [docs/opcode_reference.md](docs/opcode_reference.md) | Instruction groups with cycles and flag effects |
@@ -166,7 +167,7 @@ A code breakpoint stops the game just before that instruction runs; a write brea
 
 ## Versioning
 
-**Current version: 0.9.11 (Sound, part 2).** The wave and noise channels are heard, so all four sound channels play. The DMG's rules for reaching wave RAM while the wave channel plays are emulated to the cycle, and all 13 Blargg `dmg_sound` ROMs pass (was 9). The noise register's sequences are tabulated once, so noise costs no more than a square wave. The repository's test ROM runner now reads results from cartridge RAM as well as the serial port: 18 of 19 pass, the other needs Game Boy Color.
+**Current version: 0.9.12 (Mid-line raster effects).** Register changes made while a line is being drawn (scroll, palettes, LCDC, window position) now take effect from the right pixel: such lines are drawn dot by dot, other lines are still drawn in one go. 19 of the 24 DMG Mealybug Tearoom tests match hardware screenshots exactly (was 1); the others differ by a few pixels. Video memory after the simulated boot holds the logo as the boot ROM leaves it. Speed is unchanged except where a game uses the effect.
 
 Releases are numbered 0.x while features and accuracy are being built. From 0.9 onwards, performance and polish releases are numbered 0.9.1, 0.9.2 and so on until 1.0. Each release is a tagged merge of one pull request. [CHANGELOG.md](CHANGELOG.md) lists every release, and the [Developer's Logbook](docs/developer_logbook.html) explains each one in depth.
 
@@ -181,6 +182,7 @@ Releases are numbered 0.x while features and accuracy are being built. From 0.9 
 | [Gameboy sound hardware](https://gbdev.gg8.se/wiki/articles/Gameboy_sound_hardware) (gbdev wiki) | Sound: frame sequencer, quirks, power behaviour, wave RAM, noise register |
 | [mooneye-test-suite](https://github.com/Gekkio/mooneye-test-suite) (Joonas Javanainen) | Hardware edge cases per model |
 | [dmg-acid2](https://github.com/mattcurrie/dmg-acid2) (Matt Currie) | PPU rendering test |
+| [Mealybug Tearoom tests](https://github.com/mattcurrie/mealybug-tearoom-tests) (Matt Currie) | Mid-line register changes, with DMG reference screenshots and PPU notes |
 | [Gameboy Doctor](https://github.com/robert/gameboy-doctor) (Robert Heaton) | CPU log comparison |
 | [SameBoy](https://sameboy.github.io/), [Gambatte](https://github.com/sinamas/gambatte), [BGB](https://bgb.bircd.org/) | Reference emulators for behaviour questions |
 | [r/EmuDev](https://www.reddit.com/r/EmuDev/), [gbdev.io](https://gbdev.io/) | Community |

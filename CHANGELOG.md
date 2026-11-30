@@ -8,6 +8,33 @@ fix is correct.
 Test counts: Blargg = 33 non-sound ROMs (the 13 `dmg_sound` ROMs are counted separately), mooneye = 111 ROMs, unit tests = pytest.
 Speed is uncapped frames per second on Python 3.10; 59.73 is full speed.
 
+## 0.9.12 — Mid-line raster effects
+
+- Register changes made during pixel transfer (LCDC, SCY, SCX, BGP, OBP0,
+  OBP1, WX) take effect from the right pixel. The first such change on a
+  line creates a dot-by-dot line drawer (`src/ppu_line.py`) that replays the
+  line from the start of pixel transfer with the old values up to the
+  write, then continues; other lines are still drawn in one go.
+- The drawer models the DMG pipeline: the background fetcher (tile number,
+  two row bytes), the pixel FIFO, the thrown-away first tile, SCX's low
+  bits as off-screen positions, sprite stalls of 6 + max(0, 5 - k) dots,
+  the window's start and its reactivation zero pixel, palettes applied as
+  pixels leave, and the DMG's old | new palette for the dot of a write.
+  Its timing was fitted to the Mealybug Tearoom tests; with no write it
+  matches the whole-line renderer exactly (2,000 random lines).
+- Line 0 starts pixel transfer 4 dots earlier relative to its mode 2
+  interrupt (Mealybug; mooneye unaffected).
+- With the background off (LCDC bit 0) the window still starts and its line
+  counter advances (shown blank).
+- After the simulated boot, VRAM holds the logo as the DMG boot ROM leaves
+  it (tiles from the cartridge header, the registered mark, map entries).
+- Mealybug Tearoom DMG tests: 19 of 24 exact (was 1); the other 5 within
+  2-148 pixels. mooneye, Blargg and all instruction traces unchanged; two
+  games' screens change by a few pixels of one line.
+- Speed (uncapped, Python 3.10, alternating against 0.9.11): unchanged
+  within noise; Alleyway, which changes the scroll mid-line, 4-6% slower.
+- 169 new unit tests (1036).
+
 ## 0.9.11 — Sound, part 2
 
 - The wave channel (3) is heard: 32 4-bit samples from wave RAM through a

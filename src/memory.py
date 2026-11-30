@@ -298,6 +298,13 @@ class Memory:
             # Ignore writes to unused registers
             return
 
+        # Display registers changed during pixel transfer: the PPU first draws
+        # the line up to this moment with the old value (mid-line effects).
+        if 0xFF40 <= address <= 0xFF4B and self._data[address] != value:
+            ppu = getattr(self._cpu, 'ppu', None)
+            if ppu is not None and (ppu._phase == 3 or ppu._phase == 0):
+                ppu.before_register_write(address, value)
+
         # LY register (0xFF44) - LCD Y-Coordinate (read-only)
         if address == 0xFF44:
             # LY is read-only, ignore writes
@@ -449,6 +456,31 @@ class Memory:
             )
             print(f"0x{addr:04X}: {hex_bytes:<48} | {ascii_chars}")
     
+    def _boot_logo(self):
+        """Leave VRAM as the DMG boot ROM does: the logo from the cartridge
+        header (0x104-0x133) as tiles 1-24, the registered mark as tile 25,
+        and their places in the 0x9800 map (Pan Docs, "Power Up Sequence").
+        Each 4-bit half of a logo byte is widened to 8 pixels (every bit
+        doubled) and written to two rows, in the first bit plane only."""
+        d = self._data
+        def wide(n):
+            v = 0
+            for bit in range(4):
+                if n & (1 << bit):
+                    v |= 3 << (2 * bit)
+            return v
+        addr = 0x8010
+        for b in d[0x0104:0x0134]:
+            for n in (b >> 4, b & 0x0F):
+                d[addr] = d[addr + 2] = wide(n)
+                addr += 4
+        for i, b in enumerate((0x3C, 0x42, 0xB9, 0xA5, 0xB9, 0xA5, 0x42, 0x3C)):
+            d[0x8190 + 2 * i] = b
+        d[0x9910] = 0x19
+        for i in range(12):
+            d[0x9904 + i] = 1 + i
+            d[0x9924 + i] = 13 + i
+
     def simulate_boot_rom(self):
         """
         Simulate what the Game Boy boot ROM does:
@@ -463,6 +495,7 @@ class Memory:
         # Clear VRAM to prevent garbage/stripes
         for addr in range(0x8000, 0xA000):
             self._data[addr] = 0x00
+        self._boot_logo()
 
         # Initialize Audio Registers (DMG boot ROM does this)
         self._data[0xFF10] = 0x80  # NR10
