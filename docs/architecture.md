@@ -13,6 +13,8 @@ How SnekBoy is built, component by component. For the history behind each design
 | Memory | `src/memory.py` | Address decoding, I/O registers, OAM DMA, serial port, PPU access locks, boot state |
 | Cartridge | `src/cartridge.py` | Header parsing and the MBC1 (and MBC1 multicart), MBC2, MBC3 (with clock) and MBC5 mappers |
 | PPU | `src/ppu.py` | LCD modes and timing, the STAT interrupt line, line rendering |
+| APU | `src/apu.py` | Sound registers, frame sequencer, the channels' state; samples for the two square channels |
+| Audio output | `src/audio.py` | Sample queue, the sound card (SDL audio device), dynamic rate control |
 | Joypad | `src/joypad.py` | The P1 register and the joypad interrupt |
 | Display | `src/display.py` | pygame window, keyboard, palettes |
 
@@ -134,6 +136,15 @@ A line is 456 dots: OAM search (80), pixel transfer (172 plus penalties), HBlank
 - **OAM corruption bug:** OAM is 20 rows of 8 bytes, and in mode 2 the PPU reads one row per M-cycle; `oam_scan_row()` gives the row for the M-cycle starting now (rows 1-19 on dots 0-72 of the scan; row 0 is never corrupted). The CPU calls `_oam_bug()` from `_read`/`_write` for any access to 0xFE00-0xFEFF, and `_oam_idu()` where a 16-bit increment or decrement puts such a value on the address bus: INC/DEC rr, the SP update before a push (PUSH, CALL, RST, interrupt dispatch). A read in the same M-cycle as an increment (LD A,(HL±), the first read of POP/RET/RETI) is the "read during increase" case. `corrupt_oam()` applies Pan Docs' formulas.
 - **LCD off** stops the PPU (LY 0, mode 0, a blank screen). LCD on restarts at line 0, without an OAM search on the first line.
 
+## APU
+
+The APU's state changes only at register writes and frame-sequencer ticks; both are applied at their exact T-cycle, so NR52's channel bits are exact. `APU.t` is advanced by the CPU's timer code with the system counter.
+
+- **Frame sequencer:** ticks on each falling edge of system-counter bit 12 (DIV bit 4), 512 Hz. The timer's fast path counts them with `(new >> 13) - (old >> 13)` and `APU.ticks` applies each at its own cycle; the exact path checks the bit per M-cycle; a DIV write with bit 12 set is a tick. Steps: length on 0, 2, 4, 6; sweep on 2 and 6; envelope on 7.
+- **Registers:** writes to FF10-FF3F go to `APU.write`, which renders up to that moment first. DMG quirks: the extra length clock when length is enabled before an odd step, trigger with length 0 (64/256, or one less), DAC off disables the channel, sweep overflow check on trigger and the negate quirk, power off clears FF10-FF25 but not the length counters, power on restarts at step 0.
+- **Samples:** between events a square channel's output is a fixed function of time: the duty step in progress lasts until `next_edge`, then one step every (2048 − x) × 4 cycles. `render(t)` computes the samples up to t in one go: each is the wave's average over its interval (box filter), from running sums of the duty pattern. Output is +volume for a high duty bit and −volume for a low one, mixed by NR51 and scaled by NR50, 16-bit stereo at 48,000 Hz. Samples are computed only while `rendering` is on (a sound device is open and not muted).
+- **Output:** `AudioOutput` opens the SDL audio device (pygame 2) with a callback that pulls from a locked queue. The queue aims at 2,400 frames (50 ms); after each video frame the cycles per sample are set so that the next frame makes up to 0.5% more or fewer samples, by how far the queue is from that aim. M mutes (no samples are computed; silence is queued), `--no-sound` opens no device.
+
 ## Debugger
 
 `src/debugger/` adds a window opened with `D` (`Emulator._toggle_debugger`).
@@ -176,7 +187,7 @@ Host inputs are pinned: buttons are scripted, and the MBC3 clock is frozen. Opti
 
 | Limitation | Effect |
 |---|---|
-| No APU | No sound; sound registers only store values, with unused bits reading 1 |
+| Sound, part 1 | The wave and noise channels are not heard (their registers, length and status are emulated); wave RAM access while the wave channel plays is not emulated |
 | Line-based rendering | Mid-line raster effects are not shown |
 | DMG only | No Game Boy Color mode; dual-mode games run in DMG mode |
 | Speed | On Python 3.10, 1 of the 11 tested games emulates at about full speed in gameplay rather than faster; Python 3.11 is 1.4-1.7× faster |

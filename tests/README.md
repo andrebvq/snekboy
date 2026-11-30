@@ -4,9 +4,9 @@
 
 ```bash
 pip install pytest
-python -m pytest tests                 # all 738 unit tests, about three minutes
+python -m pytest tests                 # all 827 unit tests, about three minutes
 python -m pytest tests/test_ppu.py -q  # one file
-python tests/run_all_test_roms.py      # Blargg ROMs from test_roms/
+python tests/run_all_test_roms.py      # Blargg ROMs from test_roms/, sound tests included
 ```
 
 `test_display.py` uses SDL's dummy video driver, so no window opens.
@@ -34,15 +34,16 @@ python tests/run_all_test_roms.py      # Blargg ROMs from test_roms/
 | `test_timeline.py` | 16 | A captured frame leaves the machine exactly as a plain run does, and existing wrappers are put back; the PPU modes of every line and the drawing lengths against the PPU's own; I/O reads at the same line and dot as in a plain run; blocked VRAM reads; the STAT interrupt and LY=LYC at the LYC line; the Timeline tab (headless) |
 | `test_display.py` | 2 | Palette shades and palette switching |
 | `test_pacing.py` | 11 | Frame pacing on a simulated clock: the hardware's rate however late each sleep wakes, a slow game runs unpaced, no burst of frames after a stall, short delays made up, the fps readout; one check on the real clock |
+| `test_apu.py` | 89 | Frame-sequencer ticks from the timer's fast path against the exact path (20 random programs) and every 8,192 cycles, the DIV-write tick; lazy rendering against a T-cycle-by-T-cycle reference on random register scripts (two sample spacings); a sample on a duty edge; the box filter against a numerical average; envelope; length counters through power off; rendering doesn't change emulation; samples per frame; rate control, the sample queue, the refill after an underrun, and a simulated drifting sound card |
 | `test_joypad.py` | script | P1 group selection and button bits; its checks run when pytest imports it |
 
 ### Differential tests and planted bugs
 
-Each optimisation (timer fast path, dispatch table, dedicated handlers, HALT skip, lazy sync, frame loop, polling-loop skip, serial batching, sprite table) has a test that runs it against the straightforward code on random input and requires identical results. Each of these tests was checked by planting a small bug in the optimised path, such as an off-by-one in a cycle count or a missing interrupt check, and confirming that the test fails. When a planted bug went undetected, the test was strengthened. For example, the lazy-sync test now also compares when each I/O access happens inside its instruction.
+Each optimisation (timer fast path, dispatch table, dedicated handlers, HALT skip, lazy sync, frame loop, polling-loop skip, serial batching, sprite table, lazy sound rendering) has a test that runs it against the straightforward code on random input and requires identical results. Each of these tests was checked by planting a small bug in the optimised path, such as an off-by-one in a cycle count or a missing interrupt check, and confirming that the test fails. When a planted bug went undetected, the test was strengthened. For example, the lazy-sync test now also compares when each I/O access happens inside its instruction.
 
 ## Test ROMs
 
-`test_roms/` holds Blargg's test ROMs with their sources. `run_all_test_roms.py` runs seven of them and reads the result from the serial output: `cpu_instrs`, `03-op sp,hl`, `instr_timing`, `interrupt_time`, both `mem_timing`, and `halt_bug`. The ROMs report by printing "Passed" or "Failed". `interrupt_time` is expected to fail, because it needs Game Boy Color double speed.
+`test_roms/` holds Blargg's test ROMs with their sources. `run_all_test_roms.py` runs seven of them and reads the result from the serial output: `cpu_instrs`, `03-op sp,hl`, `instr_timing`, `interrupt_time`, both `mem_timing`, and `halt_bug`. The ROMs report by printing "Passed" or "Failed". `interrupt_time` is expected to fail, because it needs Game Boy Color double speed. It then runs the 12 `dmg_sound` singles, which report through cartridge RAM at $A000; 09, 10 and 12 are expected to fail until the wave channel plays (0.9.11).
 
 The release results in the main README (all 33 non-sound Blargg ROMs, 111 mooneye ROMs, dmg-acid2) come from a separate harness that is not part of the repository. The mooneye ROMs and dmg-acid2 are not distributed here.
 
