@@ -39,7 +39,7 @@ Inside `run_until_cycle()`, advancing the timer and PPU after every instruction 
 - the owed cycles would reach `_budget`: the distance to the next point where the PPU or timer could raise an interrupt (`PPU.dots_to_next_event()`, TIMA overflow). Landing exactly on such a point syncs, so the interrupt check sees it;
 - a halted, stopped or locked stretch, STOP, an illegal opcode, or the end of the run.
 
-A write to 0xFF00-0xFF7F resets the budget, because TAC, LCDC, LYC, STAT and DIV can move the next event. During OAM DMA, a serial transfer, or a TIMA overflow or reload, the budget is 0, which means a sync after every instruction.
+A write to 0xFF00-0xFF7F resets the budget, because TAC, LCDC, LYC, STAT, DIV and SC can move the next event. The end of a serial transfer is one of those events (`CPU._serial_horizon`). During OAM DMA, or a TIMA overflow or reload, the budget is 0, which means a sync after every instruction.
 
 ### Interrupt horizon
 
@@ -48,8 +48,9 @@ A write to 0xFF00-0xFF7F resets the budget, because TAC, LCDC, LYC, STAT and DIV
 - VBlank: the start of line 144, if enabled;
 - STAT: every PPU event if the OAM or VBlank source is on; otherwise the earliest point where an enabled source turns on: the start of line LYC for LY=LYC (line 153, dot 4 for LYC 0), the end of drawing on the next visible line for HBlank (dot 252 at the earliest while it is not yet known);
 - Timer: one M-cycle before the next TIMA overflow, enabled or not. The interrupt is requested one M-cycle after the overflow, and a batch containing the overflow would be handled exactly but M-cycle by M-cycle, which is slow for a long batch.
+- Serial: the end of the transfer in progress, if enabled: the falling edge of counter bit 8 that shifts the last bit.
 
-It is 0 when an enabled interrupt is already requested, and while OAM DMA, a serial transfer or a TIMA reload is in progress. Events that request nothing the CPU would act on are not counted: the PPU's `step()` processes any number of events in order, and the timer's batch path falls back to the exact path around an overflow, so advancing through them in one batch gives the same state.
+It is 0 when an enabled interrupt is already requested, and while OAM DMA or a TIMA reload is in progress. Events that request nothing the CPU would act on are not counted: the PPU's `step()` processes any number of events in order, and the timer's batch path falls back to the exact path around an overflow, so advancing through them in one batch gives the same state.
 
 ### HALT skip-ahead
 
@@ -63,6 +64,11 @@ Many games wait for the next frame in a loop that re-reads a flag in RAM until t
 2. The previous arrival at the loop start was exactly one pass earlier, and every register and flag is the same. The loop has then reached a fixed point: each further pass repeats it until an interrupt handler changes the flag.
 
 The passes up to the interrupt horizon, or the end of the frame, are then skipped: `total_cycles` moves on and the timer and PPU catch up in one batch, so the state is exactly what executing them gives. The skip is off while the debugger's instruction hook is set.
+
+Since 0.9.9 a loop may also read LY (0xFF44) or STAT (0xFF41), which only the PPU changes and only at its events. Two additions keep it exact:
+
+- The PPU's view of what the loop reads (`ppu.ly` and LY; also STAT if the loop reads it) is part of the state compared in step 2. Between two arrivals at the loop start only a few hundred dots pass, and in that span LY and STAT never return to an earlier value, so an unchanged view means the last pass read what the registers hold now.
+- The skip also stops before the next change: `PPU.dots_to_ly_change()` for LY (dot 452 of each line, where LY shows the next line, and dot 4 of line 153, where it drops to 0), or the next PPU event for STAT. The pass after the skip reads the new value on the same cycle as without the skip.
 
 ## CPU
 
@@ -96,7 +102,7 @@ Anything else uses `step()` for that one instruction: halted, stopped, locked, H
 
 The timer is driven by a 16-bit system counter, of which DIV is the upper byte. TIMA counts falling edges of counter bit 9, 3, 5 or 7 (TAC 0-3) ANDed with the enable bit. That makes writes to DIV or TAC able to tick TIMA. On overflow, TIMA reads 0 for one M-cycle, then reloads from TMA and requests the interrupt. During that reload cycle, TIMA writes are ignored and TMA writes go through to TIMA.
 
-Between events the edges are counted arithmetically, with `(new >> s) - (old >> s)` for s = 10, 4, 6 or 8. The exact per-M-cycle path is used around overflows, reloads and serial transfers. A unit test compares the two paths on random states.
+Between events the edges are counted arithmetically, with `(new >> s) - (old >> s)` for s = 10, 4, 6 or 8. The exact per-M-cycle path is used around overflows and reloads. Serial bits are counted the same way, one per multiple of 512 crossed (a falling edge of counter bit 8). A unit test compares the two paths on random states.
 
 ## Memory
 
@@ -121,9 +127,9 @@ Between events the edges are counted arithmetically, with `(new >> s) - (old >> 
 
 A line is 456 dots: OAM search (80), pixel transfer (172 plus penalties), HBlank, and lines 144-153 as VBlank. The pixel-transfer length adds fine X scroll (SCX & 7), 6 dots when the window starts, and the sprite stalls, so HBlank and the STAT mode change happen on the right dot.
 
-- **Rendering is line-based:** the whole line is drawn when pixel transfer starts, from the register values at that moment. Mid-line register changes are not shown (no game tested relies on them). Each 8-pixel tile row is decoded with one table lookup to 8 bytes; a line is joined from those and coloured through the palette with `bytes.translate`.
+- **Rendering is line-based:** the whole line is drawn when pixel transfer starts, from the register values at that moment. Mid-line register changes are not shown (no game tested relies on them). Each 8-pixel tile row is decoded with one table lookup to 8 bytes; the two bytes of that row of every tile are gathered with two strided slices, a line is joined from the decoded rows and coloured through the palette with `bytes.translate`.
 - **Window:** it has its own line counter, which advances only on lines where the window was drawn. It is hidden when LCDC bit 0 is off and shifts left for WX < 7.
-- **Sprites:** up to 10 per line, chosen in OAM order. Where sprites overlap, lower X and then lower OAM index wins. The behind-background test uses the background colour number, not the shade.
+- **Sprites:** up to 10 per line, chosen in OAM order. The choice for all 144 lines is worked out once and reused while OAM and the sprite height are unchanged (`_sprite_lines`, which compares all 160 OAM bytes before each line, so DMA, CPU writes and the OAM bug all count). Where sprites overlap, lower X and then lower OAM index wins. The behind-background test uses the background colour number, not the shade.
 - **STAT:** the four sources are ORed into one line, and the interrupt fires on its rising edge only. LY shows the next line 4 dots early, and line 153 reads LY 0 after its first dots.
 - **OAM corruption bug:** OAM is 20 rows of 8 bytes, and in mode 2 the PPU reads one row per M-cycle; `oam_scan_row()` gives the row for the M-cycle starting now (rows 1-19 on dots 0-72 of the scan; row 0 is never corrupted). The CPU calls `_oam_bug()` from `_read`/`_write` for any access to 0xFE00-0xFEFF, and `_oam_idu()` where a 16-bit increment or decrement puts such a value on the address bus: INC/DEC rr, the SP update before a push (PUSH, CALL, RST, interrupt dispatch). A read in the same M-cycle as an increment (LD A,(HL±), the first read of POP/RET/RETI) is the "read during increase" case. `corrupt_oam()` applies Pan Docs' formulas.
 - **LCD off** stops the PPU (LY 0, mode 0, a blank screen). LCD on restarts at line 0, without an OAM search on the first line.
@@ -173,4 +179,4 @@ Host inputs are pinned: buttons are scripted, and the MBC3 clock is frozen. Opti
 | No APU | No sound; sound registers only store values, with unused bits reading 1 |
 | Line-based rendering | Mid-line raster effects are not shown |
 | DMG only | No Game Boy Color mode; dual-mode games run in DMG mode |
-| Speed | On Python 3.10, 2 of the 11 tested games emulate at about full speed in gameplay rather than faster; Python 3.11 is 1.5-1.8× faster |
+| Speed | On Python 3.10, 1 of the 11 tested games emulates at about full speed in gameplay rather than faster; Python 3.11 is 1.4-1.7× faster |

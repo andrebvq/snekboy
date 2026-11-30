@@ -71,7 +71,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .line-h{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px 18px;align-items:baseline;margin-bottom:14px}
 .line-h b{font-size:16px}
 .line-h span{font-size:13px;color:var(--mute)}
-.rl{display:grid;grid-template-columns:repeat(17,minmax(0,1fr));gap:4px;position:relative}
+.rl{display:grid;grid-template-columns:repeat(18,minmax(0,1fr));gap:4px;position:relative}
 .rl a{display:grid;grid-template-rows:auto auto 92px 92px;gap:6px;text-decoration:none;color:var(--ink);text-align:center;font-size:13px;padding:4px 2px;border-radius:5px}
 .rl a:hover{background:var(--bg)}
 .rl .dot{width:18px;height:18px;border-radius:50%;margin:0 auto;border:4px solid var(--ink);background:var(--bg);position:relative;z-index:1}
@@ -130,6 +130,8 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
     <li><a href="#v0-9-7"><b>0.9.7</b><span>Frame pacing</span></a></li>
     <li class="grp">Accuracy</li>
     <li><a href="#v0-9-8"><b>0.9.8</b><span>DMG hardware</span></a></li>
+    <li class="grp">Performance</li>
+    <li><a href="#v0-9-9"><b>0.9.9</b><span>Speed on 3.10</span></a></li>
     <li class="grp">Reference</li>
     <li><a class="t" href="#speed"><b>—</b><span>Speed, all releases</span></a></li>
     <li><a class="t" href="#method"><b>—</b><span>Verification method</span></a></li>
@@ -142,7 +144,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 <article id="overview">
   <p class="ver">Overview</p>
   <h1>From a crashing Tetris to every DMG acceptance test</h1>
-  <p class="lede">SnekBoy 0.1 ran its CPU tests but crashed Tetris, had no cartridge mappers and ran at about a tenth of full speed. Sixteen releases later, it passes every mooneye test that applies to the DMG (94), every non-sound Blargg test except one that needs Game Boy Color double speed, and dmg-acid2, plays every game tested, emulates 9 of 11 faster than full speed in pure Python on 3.10 and all of them on 3.11, and has a debugger that shows the game's code, data and timing as it runs.</p>
+  <p class="lede">SnekBoy 0.1 ran its CPU tests but crashed Tetris, had no cartridge mappers and ran at about a tenth of full speed. Seventeen releases later, it passes every mooneye test that applies to the DMG (94), every non-sound Blargg test except one that needs Game Boy Color double speed, and dmg-acid2, plays every game tested, emulates 10 of 11 faster than full speed in pure Python on 3.10 (the eleventh at about full speed) and all of them on 3.11, and has a debugger that shows the game's code, data and timing as it runs.</p>
   <p>This logbook records each release: the state of the emulator at the time, what was wrong, how each problem was diagnosed, why the fix matches the hardware, and how the result was verified. It is written for readers who want to learn how the Game Boy works, and how an emulator is checked, from the problems this one actually had.</p>
 
   <div class="line" aria-label="Release line">
@@ -155,7 +157,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
   </div>
 
   <h2>Two phases</h2>
-  <p><b>0.2 to 0.7 made the emulator correct.</b> A full code review at the 0.1 milestone produced the work list. Each release took one hardware area, fixed it against Pan Docs and the test ROMs, and confirmed that nothing else changed. <b>0.8 to 0.9.2, and 0.9.6, made it fast without changing behaviour.</b> <a href="#speed">Speed, all releases</a> collects every change. Every optimisation had to reproduce the previous release instruction for instruction across twelve games.</p>
+  <p><b>0.2 to 0.7 made the emulator correct.</b> A full code review at the 0.1 milestone produced the work list. Each release took one hardware area, fixed it against Pan Docs and the test ROMs, and confirmed that nothing else changed. <b>0.8 to 0.9.2, 0.9.6 and 0.9.9 made it fast without changing behaviour.</b> <a href="#speed">Speed, all releases</a> collects every change. Every optimisation had to reproduce the previous release instruction for instruction across twelve games.</p>
   <div class="scroll"><table>
     <thead><tr><th>Release</th><th>Theme</th><th class="n">Blargg /33</th><th class="n">mooneye /111</th><th class="n">Unit tests</th><th class="n">Tetris fps</th></tr></thead>
     <tbody id="ovt"></tbody>
@@ -933,14 +935,84 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
   <div class="take"><h3>Takeaway</h3><p>Documentation and test ROMs answer different questions. The documentation explains what happens; a test ROM that brackets a timing (one M-cycle too early: nothing; on time: corruption) is what pins down when. Where the two disagree, the hardware-verified test decides.</p></div>
 </article>
 
+<!-- ============================================================ 0.9.9 -->
+<article id="v0-9-9">
+  <p class="ver">0.9.9 · PR #20 · Speed on Python 3.10</p>
+  <h1>Waiting on the screen, and on the link cable</h1>
+  <p class="lede">0.9.6 skipped loops that wait for a flag in RAM. The games still slowest on Python 3.10 were waiting too, but on things the 0.9.6 skip could not see: the LCD's line counter, and a serial transfer with nothing connected. Both turn out to be as predictable as RAM. 0.9.9 skips those waits, makes line drawing cheaper, and changes no emulated result.</p>
+  <div class="figs">
+    <div class="fig-n"><b>+22%</b><span>average uncapped speed, all 11 games, Python 3.10</span></div>
+    <div class="fig-n"><b>10 of 11</b><span>games emulated faster than full speed on 3.10 (was 9)</span></div>
+    <div class="fig-n"><b>0</b><span>changed results</span></div>
+  </div>
+
+  <h2>Measuring first</h2>
+  <p>As in 0.9.6, two measurements in gameplay on 0.9.8 chose the targets: executed instructions counted per address (with the debugger's instruction hook), and cProfile.</p>
+  <div class="scroll"><table><thead><tr><th>Game</th><th class="n">0.9.8 fps</th><th>What the measurement showed</th></tr></thead><tbody>
+    <tr><td>Wario Land II</td><td class="n">64-66</td><td>18% of all executed instructions are one loop, <code>LDH A,(LY); CP $68; JR NZ</code>: it waits for line 104. 0.9.6 can't skip it, because LY is an I/O register, not RAM</td></tr>
+    <tr><td>Alleyway</td><td class="n">64-68</td><td>The game starts a serial transfer every frame (16 bits per frame were shifted). While a bit is in flight, the timer and PPU are advanced one M-cycle at a time on the exact path: about 2,000 slow M-cycles per frame, 7% of profile time in <code>_update_timers_exact</code> alone</td></tr>
+    <tr><td>Pokémon Red, Pokémon Gold, Zelda</td><td class="n">53-74</td><td>No loop dominates. Line drawing is the largest shared cost: the sprite search 4-9% of profile time, the tile lookups 6-7%, the background 3%</td></tr>
+  </tbody></table></div>
+  <p>All speeds in this entry are uncapped benchmark figures: how fast emulation could run, not what the window shows. The window runs at 59.73 frames per second whenever a game measures above that (see <a href="#speed">What the numbers mean</a>).</p>
+
+  <div class="note"><h4>Game Boy note: when LY and STAT change</h4><p>LY (0xFF44) is the line the PPU is on, 0 to 153. It does not change gradually: it holds one value for a whole line and moves on at a fixed dot. On the DMG it already shows the next line at dot 452 of the 456 dots, and on line 153 it shows 153 for only 4 dots, then 0, so line 0 starts with LY already 0. STAT (0xFF41) shows the mode (2: OAM scan, 3: drawing, 0: HBlank, 1: VBlank) and the LY=LYC flag; both change only where the PPU moves from one stage of the line to the next. None of this depends on what the CPU does in the meantime. So the moment LY or STAT next changes is known in advance, to the dot.</p></div>
+
+  <h2>Design</h2>
+  <div class="fix"><h3>Loops that wait on LY or STAT</h3><dl>
+    <dt>Problem</dt><dd>0.9.6 skips a loop only if it reads nothing but RAM, because only the CPU writes RAM: once one pass changes nothing, every pass will change nothing until an interrupt. LY and STAT change without the CPU, so that argument doesn't hold for them.</dd>
+    <dt>Idea</dt><dd>They change only at known moments. Between two changes they behave like RAM. So the skip may cover a wait on LY or STAT, as long as it stops before the next change. The pass after the skip then reads the new value, at exactly the cycle it would have read it without the skip.</dd>
+    <dt>The loop</dt><dd>The static check (<code>_poll_loop</code>) now also accepts <code>LDH A,(n)</code> and <code>LD A,(nn)</code> from LY or STAT, and returns the kind of loop with its cycles per pass: 0 for RAM only, 1 if it reads LY, 2 if it reads STAT. DIV, the joypad and every other I/O register are still refused: DIV changes every 256 cycles, the joypad whenever a key is pressed.</dd>
+    <dt>How far</dt><dd>For LY, the new <code>PPU.dots_to_ly_change()</code>: dot 452 of the current line, or dot 4 of line 153, or from line 153 straight to dot 452 of line 0. For STAT, the next PPU event of any kind (<code>dots_to_next_event</code>, which 0.9 already had for HALT). The skip stops at whichever comes first of that, the interrupt horizon and the end of the frame.</dd>
+  </dl></div>
+  <div class="fix"><h3>The subtle part: did the last pass see the current value?</h3><dl>
+    <dt>Problem</dt><dd>The fixed-point check of 0.9.6 compares the CPU registers at two arrivals at the loop start. For a RAM loop that is enough. For an LY loop it isn't: with lazy sync (0.9.1) the PPU runs behind the CPU, and is brought up to date at the end of an instruction if an event is due. So LY might have changed <i>after</i> the last pass read it, while A still holds the old value. Skipping then would repeat a pass that, run for real, would see the new line and leave the loop.</dd>
+    <dt>Solution</dt><dd>The PPU's own view of what the loop reads is added to the compared state: its line and LY for kind 1, and STAT as well for kind 2. Two arrivals are a few hundred dots apart at most. In that span LY and STAT only move forward (mode 2, 3, 0, then the next line) and never come back to an earlier value. So if the view is the same at both arrivals, nothing changed in between, and in particular nothing changed between the last pass's read and now.</dd>
+    <dt>Why exact</dt><dd>The last pass read the value the registers hold now; that value lasts until the next change, and the skip ends before it. Every skipped pass would have read the same value and done the same thing. The timer and PPU are then advanced by the skipped cycles in one batch, which is exact because the PPU processes any number of events in order (0.9).</dd>
+  </dl></div>
+  <div class="fix"><h3>Serial transfers in the timer's fast path</h3><dl>
+    <dt>Hardware</dt><dd>With the internal clock, a transfer shifts one bit out of SB and one bit in on each falling edge of bit 8 of the system counter, every 512 cycles (8,192 bits per second). After 8 bits SC bit 7 clears and the serial interrupt is requested. With no cable connected, every bit shifted in is 1. Pan Docs, "Serial Data Transfer".</dd>
+    <dt>Before</dt><dd>Any transfer in progress sent every M-cycle through <code>_update_timers_exact</code> and set the lazy-sync budget, the interrupt horizon and HALT skip-ahead to zero: about 4,000 cycles of the slowest path per byte.</dd>
+    <dt>After</dt><dd>Falling edges of bit 8 between counter values <code>old</code> and <code>new</code> are counted like the timer's: <code>(new &gt;&gt; 9) − (old &gt;&gt; 9)</code>. That many bits are shifted (at most the bits left), in the fast path. The end of the transfer is the edge that shifts the last bit, at <code>((c &gt;&gt; 9) + bits) &lt;&lt; 9</code>; it becomes one more event for the budget, and for the interrupt horizon and HALT when the serial interrupt is enabled.</dd>
+    <dt>Why exact</dt><dd>It counts the same edges and shifts the same bits. The order inside a batch doesn't matter: the transfer touches only SB, SC and one IF bit, which nothing else in the batch reads, and any read of them by the CPU first brings the timer up to date. The exact path is still used around a TIMA overflow or reload, and it shifts serial bits as before.</dd>
+  </dl></div>
+  <div class="fix"><h3>Cheaper lines</h3><dl>
+    <dt>Sprite search</dt><dd>Before each line, the PPU looked at all 40 OAM entries to find the first 10 on that line: 5,760 checks per frame. Games change OAM about once a frame (by DMA), so the result for all 144 lines is now worked out once and kept with a copy of OAM and the sprite height. Before each line the 160 OAM bytes are compared with the copy (one comparison, in C); any change, whether by DMA, a CPU write or the OAM bug, rebuilds the table. The table is the same list, in the same order, that the per-line search produced.</dd>
+    <dt>Tile rows</dt><dd>A line needs, for each of its 21 tiles, the two bytes of one row of that tile. Those bytes sit 16 apart for consecutive tile numbers, so two strided slices, <code>d[base:base+4096:16]</code> and the same from <code>base+1</code>, gather that row of all 256 tiles in C. The tile numbers come from a slice of the map row (rotated where the map wraps); signed tile numbers become unsigned with one <code>bytes.translate</code>, since tile t at 0x9000 is tile (t XOR 0x80) at 0x8800. One Python step per tile remains, the table lookup.</dd>
+  </dl></div>
+
+  <h2>Results</h2>
+  <div class="scroll"><table><thead><tr><th>Game</th><th class="n">0.9.8, 3.10</th><th class="n">0.9.9, 3.10</th><th class="n">Change</th><th class="n">0.9.9, 3.11</th></tr></thead><tbody>
+    <tr><td>Wario Land II</td><td class="n">64-66</td><td class="n">104-106</td><td class="n">+61%</td><td class="n">170</td></tr>
+    <tr><td>Alleyway</td><td class="n">64-68</td><td class="n">94-95</td><td class="n">+44%</td><td class="n">136</td></tr>
+    <tr><td>Final Fantasy Legend</td><td class="n">180-187</td><td class="n">231-248</td><td class="n">+31%</td><td class="n">337</td></tr>
+    <tr><td>Tetris</td><td class="n">114-131</td><td class="n">150-156</td><td class="n">+25%</td><td class="n">225</td></tr>
+    <tr><td>Super Mario Land</td><td class="n">104-121</td><td class="n">130-137</td><td class="n">+19%</td><td class="n">203</td></tr>
+    <tr><td>Pokémon Red</td><td class="n">53</td><td class="n">60-66</td><td class="n">+18%</td><td class="n">107</td></tr>
+    <tr><td>Super Mario Land 2</td><td class="n">96-108</td><td class="n">111-127</td><td class="n">+16%</td><td class="n">185</td></tr>
+    <tr><td>Dr. Mario</td><td class="n">164-172</td><td class="n">193-194</td><td class="n">+15%</td><td class="n">272</td></tr>
+    <tr><td>Pokémon Gold</td><td class="n">53-59</td><td class="n">59-65</td><td class="n">+11%</td><td class="n">103</td></tr>
+    <tr><td>Kirby's Dream Land</td><td class="n">88-90</td><td class="n">91-95</td><td class="n">+5%</td><td class="n">144</td></tr>
+    <tr><td>Zelda: Link's Awakening</td><td class="n">74</td><td class="n">75-80</td><td class="n">+5%</td><td class="n">123</td></tr>
+  </tbody></table></div>
+  <p>Gameplay frames 700-1200, uncapped, two runs per version alternating on an idle machine; Python 3.11 one run. Every game got faster, because every game draws lines; the two with the targeted waits gained most. Pokémon Gold is the one game left at about full speed on 3.10: its time goes to its own code and a STAT interrupt on many lines, not to a wait. Tetris over its first 360 frames, the figure in the overview: 235 fps, against 176 for 0.9.8 measured in the same session (194 when it was measured for 0.9.6, on another day: absolute numbers move with the machine, so only alternating runs compare versions).</p>
+
+  <h2>Verification</h2>
+  <ul>
+    <li>No test ROM result changed (Blargg 31 of 33, mooneye 94, dmg-acid2 exact). States, screens and instruction traces of 12 games are identical to the reference.</li>
+    <li>New unit tests (229): seven shapes of loop on LY or STAT, skipped against executed, on 60 random programs with random interrupts, STAT sources, LYC, timer and sometimes the LCD off, compared after 14 random stretches each; a check that every shape was really skipped; <code>dots_to_ly_change</code> against stepping the PPU 4 dots at a time, from random points and from every dot of lines 151 to 153 and 0; the serial fast path against the exact path on random counters, and 40 programs that wait for transfers with a RAM flag, HALT or a loop on SC, against the 0.9.8 handling. The drawing test now runs three frames and changes OAM, tile data and registers between lines.</li>
+    <li>18 planted bugs. 14 failed a test at once. One survivor was harmless: ending the serial event one bit <i>early</i> only syncs sooner than needed, which is still exact; it was replaced by one bit <i>late</i>, which fails. Two were real gaps: ignoring LY's drop to 0 at dot 4 of line 153, and the wrong next change at the end of line 152. The test switched the LCD on before stepping, which restarts at line 0, so it never reached the end of a frame. It now starts at random points and also checks every dot around the frame's end, and both fail it. All 18 are caught.</li>
+  </ul>
+  <div class="take"><h3>Takeaway</h3><p>"Only the CPU can change it" was the hardware fact behind the 0.9.6 skip. The more general fact is "nothing changes it before a known moment", and RAM is only one case. Every new case needs its own argument for why the value the loop read is still the current one, and a test that can reach the places where it changes, the end of the frame included.</p></div>
+</article>
+
 <!-- ============================================================ SPEED -->
 <article id="speed">
-  <p class="ver">Reference · 0.4, 0.8 to 0.9.2, 0.9.6</p>
+  <p class="ver">Reference · 0.4, 0.8 to 0.9.2, 0.9.6, 0.9.9</p>
   <h1>Every speed-up, how it was found, and why it is exact</h1>
-  <p class="lede">Tetris went from 4.5 to 194 emulated frames per second over six speed releases, on the same Python 3.10. None of them changed a single emulated result. This chapter collects every change that made SnekBoy faster, the measurement that pointed at it, and the hardware fact that makes the shortcut exact.</p>
+  <p class="lede">Tetris went from 4.5 to 235 emulated frames per second over seven speed releases, on the same Python 3.10. None of them changed a single emulated result. This chapter collects every change that made SnekBoy faster, the measurement that pointed at it, and the hardware fact that makes the shortcut exact.</p>
   <div class="figs">
-    <div class="fig-n"><b>43×</b><span>Tetris, first 360 frames, 0.3 to 0.9.6</span></div>
-    <div class="fig-n"><b>13</b><span>separate changes</span></div>
+    <div class="fig-n"><b>52×</b><span>Tetris, first 360 frames, 0.3 to 0.9.9</span></div>
+    <div class="fig-n"><b>16</b><span>separate changes</span></div>
     <div class="fig-n"><b>0</b><span>changed results</span></div>
   </div>
 
@@ -956,7 +1028,9 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
     <tr><td>0.9.1</td><td>Lazy sync of timer and PPU</td><td class="n">43.7</td><td class="n">40.9</td></tr>
     <tr><td>0.9.2</td><td>Inline frame loop</td><td class="n">56.8</td><td class="n">51.0</td></tr>
     <tr><td>0.9.6</td><td>Polling-loop skip, interrupt horizon, byte drawing</td><td class="n">194</td><td class="n">132</td></tr>
+    <tr><td>0.9.9</td><td>LY/STAT loops skipped, serial in the fast path, sprite table</td><td class="n">235</td><td class="n">153</td></tr>
   </tbody></table></div>
+  <p>Each row was measured when its release was made. Absolute numbers move a few percent with the machine's state from day to day; in the 0.9.9 session, 0.9.8 measured 176 over the first 360 frames and 114-131 in gameplay. Gains between versions come from alternating runs in one session.</p>
 
   <h2>How we knew what to attack</h2>
   <p>No change was chosen by guessing. Each came out of a measurement, and the next target was always the top of the newest measurement, not the part that looked slow.</p>
@@ -967,6 +1041,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
     <tr><td>0.9.1</td><td>cProfile after 0.9</td><td>About 40% of the time in advancing the timer and PPU after every instruction, although nothing could see them change</td><td>Lazy sync</td></tr>
     <tr><td>0.9.2</td><td>Calls per emulated instruction; then a user's remark that play felt slower than the numbers</td><td>About five method calls and dozens of attribute lookups per instruction for values fixed within a frame; and intros far cheaper than play</td><td>One inline loop; the gameplay benchmark</td></tr>
     <tr><td>0.9.6</td><td>Python 3.10 against 3.11; executed instructions counted per address; cProfile; every game benchmarked against 0.9.5</td><td>3.11 alone gave 1.6-1.9×. 77% of Tetris's instructions, 61% of Kirby's and 72% of Wario Land II's were one loop reading a RAM flag. Line drawing was the largest shared cost elsewhere. The benchmark then exposed two slowdowns (below)</td><td>The polling loop, HALT's stopping points, line drawing</td></tr>
+    <tr><td>0.9.9</td><td>Instructions per address and cProfile on 0.9.8, in the four slowest games</td><td>18% of Wario Land II's instructions in a loop on LY; Alleyway shifting 16 serial bits per frame on the exact path; line drawing again the largest shared cost, with the sprite search 4-9%</td><td>LY/STAT loops, serial transfers, the sprite search and tile lookups</td></tr>
   </tbody></table></div>
   <p>Counting instructions per address was the measurement that changed 0.9.6. A profile shows which <i>emulator</i> function is busy; it can't show that the <i>game</i> is doing the same three instructions three hundred thousand times. The count, taken with the debugger's instruction hook, shows it immediately.</p>
 
@@ -988,6 +1063,11 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
     <dt>Before</dt><dd>Each line built a Python list of up to 168 colour numbers, then a second list through the palette: one Python step per pixel, twice.</dd>
     <dt>After</dt><dd><code>TILE_ROW_BYTES</code> holds each tile row as 8 bytes. A line is the tile addresses, then one <code>b"".join</code>; the palette is a 256-byte table for <code>bytes.translate</code>, cached per palette value. Join and translate run in C. Sprites loop only over their on-screen columns and test transparency first.</dd>
     <dt>Why exact</dt><dd>The bytes are the same numbers. A test keeps 0.9.5's list-based drawing as a reference class and compares screens, background colour numbers, drawing time and window line on random video memory, OAM and registers.</dd>
+  </dl></div>
+  <div class="fix"><h3>A sprite table and strided tile rows (0.9.9)</h3><dl>
+    <dt>Before</dt><dd>Each line checked all 40 OAM entries for the sprites on it, and computed each tile's address in Python.</dd>
+    <dt>After</dt><dd>The sprites of all 144 lines are found once and kept with a copy of OAM and the sprite height; each line compares the 160 OAM bytes with the copy (in C) and rebuilds only on a change. Two strided slices gather one row of all 256 tiles; the map row is a slice too.</dd>
+    <dt>Why exact</dt><dd>The search reads only OAM and LCDC bit 2, so the same OAM and height give the same result. Any change, by DMA, a CPU write or the OAM bug, is seen at the next line. The drawing test against 0.9.5 runs three frames and changes OAM, tiles and registers between lines.</dd>
   </dl></div>
 
   <h3>Per instruction: the CPU</h3>
@@ -1021,7 +1101,12 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
   <div class="fix"><h3>Counting timer edges arithmetically (0.8)</h3><dl>
     <dt>Before</dt><dd>A Python loop ran once per M-cycle, even with the timer off, re-reading TAC, TMA and IF through the bus.</dd>
     <dt>After</dt><dd>TIMA increments on falling edges of one bit k of the internal counter. Between values <code>old</code> and <code>new</code> there are <code>(new &gt;&gt; (k+1)) − (old &gt;&gt; (k+1))</code> of them: one subtraction for any batch.</dd>
-    <dt>Why exact</dt><dd>It counts the same edges. Where the order of events inside the batch matters (an overflow or reload in progress, a serial transfer, an overflow inside the batch) the exact per-M-cycle path runs.</dd>
+    <dt>Why exact</dt><dd>It counts the same edges. Where the order of events inside the batch matters (an overflow or reload in progress, an overflow inside the batch) the exact per-M-cycle path runs. Until 0.9.9 a serial transfer did too.</dd>
+  </dl></div>
+  <div class="fix"><h3>Serial transfers counted the same way (0.9.9)</h3><dl>
+    <dt>Before</dt><dd>While a transfer ran, every M-cycle took the exact path, and lazy sync, the horizon and HALT skip-ahead stopped: about 4,000 slow cycles per byte. Alleyway sends two bytes every frame.</dd>
+    <dt>After</dt><dd>A bit shifts on each falling edge of counter bit 8, so the bits in a batch are <code>(new &gt;&gt; 9) − (old &gt;&gt; 9)</code>, capped at the bits left. The end of the transfer is one more predictable event.</dd>
+    <dt>Why exact</dt><dd>Same edges, same bits. The transfer touches only SB, SC and one IF bit, and a CPU read of those brings the timer up to date first.</dd>
   </dl></div>
   <div class="fix"><h3>Lazy sync (0.9.1)</h3><dl>
     <dt>Before</dt><dd>Timer and PPU advanced after every instruction.</dd>
@@ -1037,7 +1122,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
   </dl></div>
   <div class="fix"><h3>The interrupt horizon (0.9.6)</h3><dl>
     <dt>Idea</dt><dd><code>_poll_horizon()</code> returns the T-cycles until the first event that requests an interrupt the CPU would act on (enabled in IE; for a polling loop also IME set). PPU events that request nothing enabled are processed in order inside the batch and don't end it.</dd>
-    <dt>Rules</dt><dd>VBlank if enabled: the start of line 144. STAT, if enabled: with the OAM or VBlank source on, every PPU event; with LY=LYC only, the start of line LYC (dot 4 of line 153 for LYC 0); with HBlank, the end of drawing on the current or next visible line. Timer: one M-cycle <i>before</i> the overflow, always. Zero if DMA, serial or a TIMA reload is running, or if an enabled request is already pending.</dd>
+    <dt>Rules</dt><dd>VBlank if enabled: the start of line 144. STAT, if enabled: with the OAM or VBlank source on, every PPU event; with LY=LYC only, the start of line LYC (dot 4 of line 153 for LYC 0); with HBlank, the end of drawing on the current or next visible line. Timer: one M-cycle <i>before</i> the overflow, always. Serial, if enabled (since 0.9.9): the end of the transfer. Zero if DMA or a TIMA reload is running, or if an enabled request is already pending.</dd>
     <dt>Why exact</dt><dd>The STAT interrupt fires on a rising edge of the combined STAT line, which can only rise where an enabled source turns on. TIMA requests its interrupt one M-cycle after the overflow, so stopping before the overflow loses nothing, and keeps the batch off the exact timer path.</dd>
   </dl></div>
   <div class="fix"><h3>The polling-loop skip (0.9.6)</h3><dl>
@@ -1045,6 +1130,11 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
     <dt>Static test</dt><dd>At most 24 bytes; only <code>NOP</code>, <code>LD r,r'</code>, ALU on A with a register or immediate, <code>BIT n,r</code>, <code>LDH A,(n)</code> into high RAM, <code>LD A,(nn)</code> into work or high RAM, and <code>JR cc</code> that either leave the loop forward or go back to its start. The cycles per pass come from these opcodes. The result is cached per loop and re-checked against its code bytes.</dd>
     <dt>Fixed point</dt><dd>The loop has arrived at its start twice, exactly one pass's cycles apart, with A, F, B, C, D, E, H, L, SP and IME all equal. An interrupt in between would have added at least 20 cycles.</dd>
     <dt>Why exact</dt><dd>The loop writes nothing and reads only RAM, which only the CPU can change. One pass left every register as it found it, so every next pass does exactly the same until an interrupt handler runs, and that can't happen before the horizon. Debugger hooks turn the skip off, so stepping still sees every pass.</dd>
+  </dl></div>
+  <div class="fix"><h3>Loops on LY and STAT (0.9.9)</h3><dl>
+    <dt>Idea</dt><dd>The loop may also read LY or STAT. They change only at PPU events, which the PPU can predict to the dot, so the skip also stops before the next change of what the loop reads: <code>dots_to_ly_change()</code> for LY, the next PPU event for STAT.</dd>
+    <dt>Fixed point</dt><dd>The PPU's line, LY and, for STAT loops, STAT join the compared state. Between two arrivals they can't change and come back, so an unchanged view proves that the last pass read the current value, even though lazy sync lets the PPU run behind the CPU.</dd>
+    <dt>Why exact</dt><dd>Until the next change the registers behave like RAM. The pass after the skip reads the new value on the cycle it would have anyway.</dd>
   </dl></div>
   <div class="note"><h4>Game Boy note: two ways to wait for the next frame</h4><p>A game prepares its frame, then waits for VBlank. With <code>HALT</code>, the CPU stops until an interrupt. With a polling loop, the VBlank handler sets a flag in RAM and the main code re-reads it. On the hardware both cost nothing, because the CPU has nothing else to do. In an emulator a polling loop is the most expensive code there is: every pass is emulated. Tetris spends 77% of its instructions there.</p></div>
 
@@ -1056,18 +1146,19 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
     <tr><td>0.9.6</td><td>Skip ran past a VBlank requested during the loop's last instruction</td><td>Skip against no skip at every frame end (Tetris, frame 12)</td><td>Horizon 0 while an enabled request is pending</td></tr>
     <tr><td>0.9.6</td><td>Dr. Mario 16% and Super Mario Land 9% <i>slower</i></td><td>Benchmark of every game; profile showed the exact timer path on ~8,000-M-cycle batches</td><td>Stop one M-cycle before each TIMA overflow</td></tr>
     <tr><td>0.9.6</td><td>Pokémon Gold 5% slower</td><td>Benchmark; profile showed ~580 HALT skips per frame</td><td>Exact horizon for the HBlank source; cheap early exits</td></tr>
+    <tr><td>0.9.9</td><td>An LY test that never reached the end of the frame</td><td>Two planted bugs at lines 152-153 survived</td><td>Random start points and every dot around the frame's end</td></tr>
   </tbody></table></div>
   <p>The 0.9.1 rejection and the 0.9.6 horizon are the same idea, a longer batch. On its own it saved a few syncs per frame. Combined with a skip that removes the instructions between those syncs, the length of the batch became the speed.</p>
 
   <h2>Where the time goes now</h2>
   <p>cProfile in gameplay (frames 700-1200), share of own time. The profiler itself adds a cost per Python call, so these shares say where to look, not exact fractions of real time.</p>
-  <div class="scroll"><table><thead><tr><th>Game</th><th class="n">Frame loop, 0.9.5</th><th class="n">Frame loop, 0.9.6</th><th>Largest remaining cost</th></tr></thead><tbody>
-    <tr><td>Tetris</td><td class="n">44%</td><td class="n">21%</td><td>Line drawing, about a quarter (sprites 10%)</td></tr>
-    <tr><td>Kirby's Dream Land</td><td class="n">41%</td><td class="n">28%</td><td>Line drawing and memory writes</td></tr>
-    <tr><td>Wario Land II</td><td class="n">34%</td><td class="n">31%</td><td>A second wait loop that reads LY, an I/O register, so not skippable</td></tr>
-    <tr><td>Pokémon Red</td><td class="n">26%</td><td class="n">32%</td><td>Ordinary game code; no single loop dominates</td></tr>
+  <div class="scroll"><table><thead><tr><th>Game</th><th class="n">Frame loop, 0.9.5</th><th class="n">0.9.6</th><th class="n">0.9.9</th><th class="n">Profile total, 0.9.8 → 0.9.9</th><th>Largest remaining cost (0.9.9)</th></tr></thead><tbody>
+    <tr><td>Tetris</td><td class="n">44%</td><td class="n">21%</td><td class="n">24%</td><td class="n">6.0 s → 5.4 s</td><td>The PPU's step and background drawing; sprites down from 10% to 3%</td></tr>
+    <tr><td>Kirby's Dream Land</td><td class="n">41%</td><td class="n">28%</td><td class="n">29%</td><td class="n">9.4 s → 8.3 s</td><td>Memory writes, then drawing</td></tr>
+    <tr><td>Wario Land II</td><td class="n">34%</td><td class="n">31%</td><td class="n">24%</td><td class="n">17.4 s → 7.6 s</td><td>The PPU's step and drawing; the LY loop is skipped</td></tr>
+    <tr><td>Pokémon Red</td><td class="n">26%</td><td class="n">32%</td><td class="n">31%</td><td class="n">20.0 s → 13.5 s</td><td>Ordinary game code and its memory writes; no single loop dominates</td></tr>
   </tbody></table></div>
-  <p>Python itself is the other lever: 3.11 runs the same code 1.5-1.8× faster than 3.10, for every game.</p>
+  <p>Profile totals are for 500 gameplay frames under cProfile, measured for both versions on the same day; the profiler slows everything down, so compare them only with each other. Python itself is the other lever: 3.11 runs the same code 1.4-1.8× faster than 3.10, for every game.</p>
   <div class="take"><h3>Takeaway</h3><p>Measure at the level of the program being emulated, not only the emulator. Every exact shortcut rests on one hardware fact (the PPU reads nothing the CPU can change; interrupts are only noticed at request points; RAM changes only when the CPU writes it), and every one has a test that compares it with the slow path and is shown, by planting bugs, able to fail.</p></div>
 </article>
 
@@ -1103,10 +1194,10 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 <article id="next">
   <p class="ver">Reference</p>
   <h1>Open problems</h1>
-  <p class="lede">What 0.9.8 does not do, and what would be needed.</p>
+  <p class="lede">What 0.9.9 does not do, and what would be needed.</p>
   <div class="scroll"><table><thead><tr><th>Item</th><th>State</th><th>What it would take</th></tr></thead><tbody>
     <tr><td>Audio (APU)</td><td>Not implemented</td><td>Four channels, the frame sequencer, and mixing to the host at a steady rate. Also costs speed.</td></tr>
-    <tr><td>Speed in gameplay</td><td>2 of 11 games at about 60 fps on Python 3.10; all above 98 on 3.11</td><td>Skipping loops that wait on LY or STAT (I/O, so not covered by the RAM polling skip); a batch path for serial transfers</td></tr>
+    <tr><td>Speed in gameplay</td><td>1 of 11 games (Pokémon Gold) at about 60 fps on Python 3.10; all above 100 on 3.11. Sound will add work per frame</td><td>No wait left to skip in that game: its own code and per-line STAT interrupts. Python 3.11, or faster instruction handling in general</td></tr>
     <tr><td>Mid-line raster effects</td><td>Not shown; lines are drawn whole</td><td>A per-pixel or per-tile fetcher</td></tr>
     <tr><td>Timeline detail</td><td>4-dot resolution; a request for an interrupt already pending is not shown</td><td>Hooks inside the PPU's event steps and the interrupt request function, at a cost to speed only while capturing</td></tr>
     <tr><td>Game Boy Color</td><td>Out of scope</td><td>Double speed, VRAM and WRAM banks, colour palettes, HDMA</td></tr>
@@ -1134,8 +1225,9 @@ const R=[
  ['v0-9-5','0.9.5','Timeline',26,93,'124',56.8],
  ['v0-9-6','0.9.6','Speed',26,93,'421',194.0],
  ['v0-9-7','0.9.7','Pacing',26,93,'432',194.0],
- ['v0-9-8','0.9.8','DMG hardware',31,94,'508',194.0]];
-const THEME={'0.1':'First milestone','0.2':'Memory map','0.3':'Cartridge mappers','0.4':'Speed, part 1','0.5':'Interrupts and timer','0.6':'Graphics (PPU)','0.7':'Timing','0.8':'CPU speed','0.9':'Handlers, HALT skip','0.9.1':'Lazy sync','0.9.2':'Frame loop','0.9.3':'Debugger','0.9.4':'Memory and video','0.9.5':'Timeline','0.9.6':'Speed in gameplay','0.9.7':'Frame pacing','0.9.8':'Remaining DMG hardware'};
+ ['v0-9-8','0.9.8','DMG hardware',31,94,'508',194.0],
+ ['v0-9-9','0.9.9','Speed 3.10',31,94,'738',235.0]];
+const THEME={'0.1':'First milestone','0.2':'Memory map','0.3':'Cartridge mappers','0.4':'Speed, part 1','0.5':'Interrupts and timer','0.6':'Graphics (PPU)','0.7':'Timing','0.8':'CPU speed','0.9':'Handlers, HALT skip','0.9.1':'Lazy sync','0.9.2':'Frame loop','0.9.3':'Debugger','0.9.4':'Memory and video','0.9.5':'Timeline','0.9.6':'Speed in gameplay','0.9.7':'Frame pacing','0.9.8':'Remaining DMG hardware','0.9.9':'Speed on Python 3.10'};
 const maxM=111,maxF=60;
 document.getElementById('rl').innerHTML=R.map(r=>{
   const m=r[4]/maxM*100, f=r[6]==null?0:Math.min(r[6],maxF)/maxF*100;

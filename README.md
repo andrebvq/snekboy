@@ -19,7 +19,7 @@ The project is a learning exercise in hardware emulation: it aims to be correct 
 | Other hardware | Timer with all edge cases tested by mooneye; OAM DMA; the DMG OAM corruption bug; serial port timing (no link partner); joypad |
 | Not implemented | Audio (APU), Game Boy Color |
 | Debugger | Optional window (`D` key): live disassembly, registers, stack, decoded I/O registers; memory view; tiles, background map and sprites; pause, single-step, code and write breakpoints |
-| Speed | Uncapped, 9 of the 11 commercial games tested emulate faster than the hardware in gameplay on Python 3.10, the other two at about full speed; on Python 3.11 all 11 have room to spare. The window is paced to the hardware's 59.73 fps |
+| Speed | Uncapped, 10 of the 11 commercial games tested emulate faster than the hardware in gameplay on Python 3.10, the other at about full speed; on Python 3.11 all 11 have room to spare. The window is paced to the hardware's 59.73 fps |
 
 ## Quick start
 
@@ -90,7 +90,7 @@ The window loop asks the CPU to run 70,224 T-cycles, one frame, with `cpu.run_un
 | Blargg `oam_bug` | 8 / 9 | `7-timing_effect` alone is too slow to finish (over 40 billion cycles); the combined ROM, which includes it, passes |
 | mooneye-test-suite (DMG-relevant set) | 94 / 111 | Every failure targets another model (DMG0, MGB, SGB, CGB, AGB) |
 | dmg-acid2 | exact | 0 wrong pixels against the reference image |
-| Unit tests (pytest) | 508 / 508 | — |
+| Unit tests (pytest) | 738 / 738 | — |
 
 Blargg's sound tests are excluded, since there is no APU. The mooneye ROMs are not included in this repository.
 
@@ -100,16 +100,16 @@ Measured by a harness on a set of 11 commercial games covering every supported m
 
 | Python | Uncapped gameplay fps | Faster than full speed |
 |---|---|---|
-| 3.10 | 58 to 190 | 9 of 11; the other two at 58-63 |
-| 3.11 | 98 to 293 | 11 of 11 |
+| 3.10 | 59 to 248 | 10 of 11; the other at 59-65 |
+| 3.11 | 103 to 337 | 11 of 11 |
 
-Python 3.11 runs SnekBoy 1.5-1.8× faster than 3.10 and is recommended. Games that wait for the next frame with `HALT`, or in a loop that polls a flag in RAM, run fastest. Games that busy-wait reading the LCD status, or keep a serial transfer running, cost the most per emulated frame.
+Python 3.11 runs SnekBoy 1.4-1.7× faster than 3.10 and is recommended. Games that wait for the next frame with `HALT`, or in a loop that polls a flag in RAM, LY or STAT, run fastest: those waits are skipped. The games that cost the most per emulated frame are the ones that do the most work in their own code.
 
 ## Testing
 
 ```bash
 pip install pytest
-python -m pytest tests            # 508 unit tests, about two minutes
+python -m pytest tests            # 738 unit tests, about three minutes
 python tests/run_all_test_roms.py # Blargg ROMs from test_roms/, reported through the serial port
 ```
 
@@ -151,7 +151,7 @@ A code breakpoint stops the game just before that instruction runs; a write brea
 
 | Document | Contents |
 |---|---|
-| [Developer's Logbook](docs/developer_logbook.html) | Every release from 0.1 to 0.9.8: the state of the emulator, the problems and their diagnosis, each fix with the hardware behaviour behind it, and how it was verified. Open it in a browser. |
+| [Developer's Logbook](docs/developer_logbook.html) | Every release from 0.1 to 0.9.9: the state of the emulator, the problems and their diagnosis, each fix with the hardware behaviour behind it, and how it was verified. Open it in a browser. |
 | [docs/architecture.md](docs/architecture.md) | How the emulator is built: components, timing model, frame loop, optimisations |
 | [docs/gameboy_reference.md](docs/gameboy_reference.md) | Compact Game Boy hardware reference: memory map, registers, timings |
 | [docs/opcode_reference.md](docs/opcode_reference.md) | Instruction groups with cycles and flag effects |
@@ -161,7 +161,7 @@ A code breakpoint stops the game just before that instruction runs; a write brea
 
 ## Versioning
 
-**Current version: 0.9.8 (Remaining DMG hardware).** The DMG OAM corruption bug is emulated: 16-bit increments and OAM accesses during the PPU's OAM scan garble the row being read, as on the hardware (Blargg `oam_bug` 8 / 9, the ninth too slow to finish alone but passing inside the combined ROM). 1 MB MBC1 multicart compilations now run. Games tested are unaffected.
+**Current version: 0.9.9 (Speed on Python 3.10).** Loops that wait on the LCD registers LY or STAT are skipped like the RAM polling loops of 0.9.6, serial transfers no longer force the slow per-cycle path, and the sprite search runs once per OAM change instead of on every line. Uncapped on Python 3.10, every game tested is faster, 22% on average; 10 of 11 now emulate faster than the hardware, the other at about full speed. No emulated result changes.
 
 Releases are numbered 0.x while features and accuracy are being built. From 0.9 onwards, performance and polish releases are numbered 0.9.1, 0.9.2 and so on until 1.0. Each release is a tagged merge of one pull request. [CHANGELOG.md](CHANGELOG.md) lists every release, and the [Developer's Logbook](docs/developer_logbook.html) explains each one in depth.
 

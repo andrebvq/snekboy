@@ -35,6 +35,8 @@ TILE_ROW = tuple(
 # The same rows as bytes, so a line is built with one join and coloured with
 # one bytes.translate (both run in C).
 TILE_ROW_BYTES = tuple(bytes(row) for row in TILE_ROW)
+# Signed tile numbers -128..127 count from 0x9000: tile t is at 0x8800 + (t ^ 0x80) * 16.
+_SIGNED = bytes(t ^ 0x80 for t in range(256))
 _PALETTES = {}
 
 
@@ -114,6 +116,11 @@ class PPU:
         # Colour numbers (before the palette) of the BG/window on the line being
         # drawn; sprite-behind-background priority tests these, not shades.
         self._bg_index = bytearray(self.SCREEN_WIDTH)
+        # Which sprites each line shows, worked out once for a given OAM and
+        # sprite height (see _sprite_lines)
+        self._sprite_oam = None
+        self._sprite_height = 0
+        self._sprite_table = None
 
         self._reset_state()
         self._init_registers()
@@ -343,6 +350,26 @@ class PPU:
             target = 456
         return target - dot
 
+    def dots_to_ly_change(self):
+        """T-cycles until the LY register next changes value: dot 452 of a line
+        (LY shows the next line early), dot 4 of line 153 (LY drops to 0), and
+        from line 153 straight to dot 452 of line 0, since line 0 starts with
+        LY already 0. None while the LCD is off (LY stays 0); 0 if an LCD
+        on/off switch is still to be processed."""
+        d = self.memory._data
+        if not d[0xFF40] & 0x80:
+            return None if not self._lcd_on else 0
+        if not self._lcd_on:
+            return 0
+        dot, ly = self.cycle_counter, self.ly
+        if ly == 153:
+            if dot < 4 and d[0xFF44] != 0:
+                return 4 - dot
+            return 456 - dot + 452
+        if dot < 452:
+            return 452 - dot
+        return 456 - dot + (4 if ly == 152 else 452)
+
     def _unlock(self):
         self.oam_locked = self.oam_write_locked = False
         self.vram_locked = self.vram_write_locked = False
@@ -425,14 +452,20 @@ class PPU:
         The PPU reads VRAM directly: CPU access rules don't apply to it.
         """
         rows = TILE_ROW_BYTES
+        tiles_row = d[map_row:map_row + 32]
+        if first_col:                       # the map wraps every 32 tiles
+            tiles_row = tiles_row[first_col:] + tiles_row[:first_col]
+        tiles_row = tiles_row[:tiles]
         if signed:
-            # Signed tile numbers (-128..127) relative to 0x9000
-            base = 0x9000 + tile_line * 2
-            addrs = [base + ((d[map_row + ((first_col + i) & 31)] ^ 0x80) - 0x80) * 16 for i in range(tiles)]
+            tiles_row = tiles_row.translate(_SIGNED)
+            base = 0x8800 + tile_line * 2
         else:
             base = 0x8000 + tile_line * 2
-            addrs = [base + d[map_row + ((first_col + i) & 31)] * 16 for i in range(tiles)]
-        return b"".join([rows[(d[a] << 8) | d[a + 1]] for a in addrs])
+        # Byte 1 and byte 2 of this row of each of the 256 tiles, gathered by
+        # two strided slices (in C)
+        first = d[base:base + 4096:16]
+        second = d[base + 1:base + 4097:16]
+        return b"".join([rows[(first[t] << 8) | second[t]] for t in tiles_row])
 
     def _render_background_scanline(self, ly: int, lcdc: int):
         """
@@ -525,17 +558,9 @@ class PPU:
         height = 16 if (lcdc & 0x04) else 8
         d = self.memory._data  # the PPU reads OAM and VRAM directly
 
-        # OAM: 40 sprites x 4 bytes (Y+16, X+8, tile, flags)
-        found = []
-        for addr in range(0xFE00, 0xFEA0, 4):
-            top = d[addr] - 16
-            if top <= ly < top + height:
-                found.append((d[addr + 1], addr))
-                if len(found) == 10:
-                    break
+        found = self._sprite_lines(d, height)[ly]
         if not found:
             return 0
-        found.sort()        # smaller X first, then lower OAM address
 
         # Each fetched sprite stalls pixel transfer 6 dots, plus up to 5 more
         # the first time its background tile is hit, depending on where in that
@@ -585,6 +610,30 @@ class PPU:
         # Calibrated against mooneye intr_2_mode0_timing_sprites (DMG data): seen
         # at this emulator's 4-dot resolution, the stall ends 3 dots earlier.
         return max(0, penalty - 3)
+
+    def _sprite_lines(self, d, height):
+        """For each visible line, the sprites the OAM scan finds on it: the
+        first 10 in OAM order whose rows cover the line, as (X, OAM address)
+        sorted by X, then address (the drawing order).
+
+        The table depends only on OAM and the sprite height, so it is built
+        once and reused while both stay the same. OAM is compared in full
+        each time (one C comparison of 160 bytes), so any change, whether
+        from DMA, a CPU write or the OAM bug, rebuilds it at the next line."""
+        oam = d[0xFE00:0xFEA0]
+        if oam == self._sprite_oam and height == self._sprite_height:
+            return self._sprite_table
+        table = [[] for _ in range(self.SCREEN_HEIGHT)]
+        for i in range(0, 160, 4):
+            top = oam[i] - 16
+            for ly in range(top if top > 0 else 0, min(top + height, self.SCREEN_HEIGHT)):
+                line = table[ly]
+                if len(line) < 10:
+                    line.append((oam[i + 1], 0xFE00 + i))
+        for line in table:
+            line.sort()     # smaller X first, then lower OAM address
+        self._sprite_oam, self._sprite_height, self._sprite_table = oam, height, table
+        return table
 
     def get_screen_buffer(self):
         """

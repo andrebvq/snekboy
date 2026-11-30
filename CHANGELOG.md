@@ -8,6 +8,26 @@ fix is correct.
 Test counts: Blargg = 33 non-sound ROMs, mooneye = 111 ROMs, unit tests = pytest.
 Speed is uncapped frames per second on Python 3.10; 59.73 is full speed.
 
+## 0.9.9 — Speed on Python 3.10
+
+- Loops that wait for LY or STAT to change are skipped up to the moment
+  the value they read next changes. LY changes only at dot 452 of a line
+  and dot 4 of line 153; STAT only at PPU events. Both are predictable, so
+  the polling-loop skip of 0.9.6 now covers them too.
+- Serial transfers no longer force the timer and PPU through the
+  per-M-cycle path. Each bit shifts on a falling edge of counter bit 8, so
+  they are counted in the timer's fast path, and the end of a transfer is
+  one more predictable event for lazy sync, HALT and the interrupt horizon.
+- Line drawing: the sprite search is done once for each OAM content and
+  sprite height instead of on every line; tile rows are gathered with two
+  strided slices.
+- Speed (uncapped, Python 3.10, every game, two alternating runs against
+  0.9.8): 22% faster on average, from +5% (Kirby's Dream Land, Zelda) to
+  +61% (Wario Land II, a loop waiting on LY) and +44% (Alleyway, a serial
+  transfer every frame). The window still runs at 59.73.
+- No test result, game state, screen or instruction trace changes.
+  230 new unit tests (738).
+
 ## 0.9.8 — Remaining DMG hardware
 
 - The DMG OAM corruption bug: during the PPU's OAM scan (mode 2), an

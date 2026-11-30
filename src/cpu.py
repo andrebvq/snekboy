@@ -21,6 +21,9 @@ for _op in range(0x40, 0xC0):           # LD r,r' and ALU A,r without (HL)
     if _op != 0x76 and (_op & 7) != 6 and not (0x70 <= _op <= 0x77):
         _POLL_CYCLES[_op] = 4
 POLL_LOOP_MAX = 24                      # bytes: longer loops are not looked at
+# I/O registers a polling loop may read: they change only at PPU events, which
+# the PPU can predict. Kind 1 waits for a line (LY), kind 2 for anything STAT shows.
+POLL_IO = {0xFF44: 1, 0xFF41: 2}
 
 
 def _ram(address):
@@ -225,12 +228,13 @@ class CPU(InstructionImplementations):
     def _update_timers(self, cycles: int) -> None:
         """Advance DIV/TIMA by `cycles` M-cycles.
 
-        Fast path: with no overflow, reload or serial transfer in progress,
-        TIMA ticks are counted arithmetically (one per multiple of the
-        selected bit's period crossed). Anything that needs cycle-exact
-        handling goes through _update_timers_exact.
+        Fast path: with no overflow or reload in progress, TIMA ticks and
+        serial bits are counted arithmetically (one per multiple of the
+        selected bit's period crossed; one serial bit per falling edge of
+        counter bit 8, that is per multiple of 512 crossed). Anything that
+        needs cycle-exact handling goes through _update_timers_exact.
         """
-        if self._timer_overflow_cycles or self._tima_reloaded or self._serial_bits:
+        if self._timer_overflow_cycles or self._tima_reloaded:
             self._update_timers_exact(cycles)
             return
         d = self.memory._data
@@ -246,6 +250,9 @@ class CPU(InstructionImplementations):
                     self._update_timers_exact(cycles)
                     return
                 d[0xFF05] = tima
+        if self._serial_bits:
+            for _ in range(min((new >> 9) - (old >> 9), self._serial_bits)):
+                self._serial_shift()
         self._system_counter = new & 0xFFFF
         d[0xFF04] = (new >> 8) & 0xFF
 
@@ -346,13 +353,19 @@ class CPU(InstructionImplementations):
             if self._budget <= 0:
                 self._budget = self._sync_budget()
 
+    def _serial_horizon(self) -> int:
+        """T-cycles from the timer's position to the end of the serial transfer
+        in progress: the falling edge of counter bit 8 that shifts its last
+        bit and requests the serial interrupt."""
+        c = self._system_counter
+        return (((c >> 9) + self._serial_bits) << 9) - c
+
     def _sync_budget(self) -> int:
         """T-cycles the timer/PPU may fall behind before something could raise
-        an interrupt: up to the next PPU event or the TIMA overflow edge. Zero
-        (sync after every instruction) while DMA, a serial transfer or a TIMA
-        overflow/reload is in progress."""
-        if (self.memory._dma_busy or self._serial_bits or self._timer_overflow_cycles
-                or self._tima_reloaded):
+        an interrupt: up to the next PPU event, the TIMA overflow edge or the
+        end of a serial transfer. Zero (sync after every instruction) while
+        DMA or a TIMA overflow/reload is in progress."""
+        if self.memory._dma_busy or self._timer_overflow_cycles or self._tima_reloaded:
             return 0
         budget = 1 << 30
         dots = self.ppu.dots_to_next_event()
@@ -365,6 +378,8 @@ class CPU(InstructionImplementations):
             c = self._system_counter
             overflow_at = ((c >> shift) + 256 - d[0xFF05]) << shift
             budget = min(budget, ((overflow_at - c + 3) >> 2) << 2)
+        if self._serial_bits:
+            budget = min(budget, self._serial_horizon())
         return budget
 
     def _settle_owed(self) -> None:
@@ -561,11 +576,10 @@ class CPU(InstructionImplementations):
         """M-cycles a halted CPU can advance in one go with the same result as
         stepping one M-cycle at a time: up to the first event that could
         request an interrupt enabled in IE (see _poll_horizon), or the
-        deadline, whichever comes first. While DMA, a serial transfer or a
-        TIMA reload is in progress, or an interrupt is already pending, it
-        stays at 1."""
+        deadline, whichever comes first. While DMA or a TIMA reload is in
+        progress, or an interrupt is already pending, it stays at 1."""
         d = self.memory._data
-        if (self.memory._dma_busy or self._serial_bits or self._timer_overflow_cycles
+        if (self.memory._dma_busy or self._timer_overflow_cycles
                 or self._tima_reloaded or d[0xFFFF] & d[0xFF0F] & 0x1F):
             return 1                                          # (cheap exits first)
         m = (deadline - self.total_cycles + 3) >> 2          # M-cycles left to the deadline
@@ -686,13 +700,14 @@ class CPU(InstructionImplementations):
                 self._poll_skip(regs._pc, ipc, target)
 
     def _poll_loop(self, head: int, jump: int):
-        """T-cycles of one pass through head..jump (the JR back to head), with
-        any branch inside not taken, or None if the code is not a polling loop:
-        only register operations, CP/AND/BIT-style tests, loads from fixed
-        work/high RAM addresses, and branches that leave forward or go back to
-        head."""
+        """(T-cycles of one pass through head..jump (the JR back to head), with
+        any branch inside not taken; I/O kind), or None if the code is not a
+        polling loop: only register operations, CP/AND/BIT-style tests, loads
+        from fixed work/high RAM addresses or from LY or STAT, and branches
+        that leave forward or go back to head. I/O kind: 0 if the loop reads
+        only RAM, 1 if it also reads LY, 2 if it reads STAT."""
         d = self.memory._data
-        a, total = head, 0
+        a, total, io = head, 0, 0
         while a < jump:
             op = d[a]
             if op == 0xCB:
@@ -704,17 +719,20 @@ class CPU(InstructionImplementations):
             cycles = _POLL_CYCLES.get(op)
             if cycles is None:
                 return None
-            if op == 0xF0 and not _ram(0xFF00 + d[a + 1]):
-                return None
-            if op == 0xFA and not _ram(d[a + 1] | (d[a + 2] << 8)):
-                return None
+            if op == 0xF0 or op == 0xFA:
+                address = 0xFF00 + d[a + 1] if op == 0xF0 else d[a + 1] | (d[a + 2] << 8)
+                if not _ram(address):
+                    kind = POLL_IO.get(address)
+                    if kind is None or self.memory._doctor_ly_override:
+                        return None
+                    io = max(io, kind)
             size = 3 if op == 0xFA else 2 if op in (0xF0, 0x20, 0x28, 0x30, 0x38) or 0xC6 <= op else 1
             if op in (0x20, 0x28, 0x30, 0x38):
                 dest = (a + 2 + ((d[a + 1] ^ 0x80) - 0x80)) & 0xFFFF
                 if dest != head and dest <= jump + 1:
                     return None
             total, a = total + cycles, a + size
-        return total + 12 if a == jump else None
+        return (total + 12, io) if a == jump else None
 
     def _poll_skip(self, head: int, jump: int, target: int) -> None:
         """Skip passes through a polling loop that can't end before an interrupt.
@@ -726,7 +744,16 @@ class CPU(InstructionImplementations):
         CPU itself can change, and so repeats identically until an interrupt
         is dispatched. That can't happen before _poll_horizon(). The passes
         up to that point, or up to the frame's end, are skipped, and the timer
-        and PPU are advanced by their cycles as if they had been executed."""
+        and PPU are advanced by their cycles as if they had been executed.
+
+        A loop that reads LY or STAT also needs those to stay as they are.
+        They change only at PPU events. The PPU's view of them (LY, and STAT
+        for kind 2) is part of the state compared: within the few hundred
+        dots between two checks they never return to an earlier value, so an
+        unchanged view means the last pass read what they hold now. The skip
+        then also stops before they next change (dots_to_ly_change, or
+        dots_to_next_event for STAT), and the pass after it reads the new
+        value on the same cycle as without the skip."""
         key = (head, jump)
         d = self.memory._data
         info = self._poll_loops.get(key)
@@ -735,17 +762,27 @@ class CPU(InstructionImplementations):
             if jump - head > POLL_LOOP_MAX:
                 return
             info = self._poll_loops[key] = (code, self._poll_loop(head, jump))
-        length = info[1]
-        if length is None:
+        loop = info[1]
+        if loop is None:
             return
+        length, io = loop
         r = self.registers
-        state = (key, r._a, r._flags.f, r._b, r._c, r._d, r._e, r._h, r._l, r._sp, self.ime)
+        if io:
+            ppu = self.ppu
+            view = (ppu.ly, d[0xFF44], d[0xFF41]) if io == 2 else (ppu.ly, d[0xFF44])
+        else:
+            view = None
+        state = (key, r._a, r._flags.f, r._b, r._c, r._d, r._e, r._h, r._l, r._sp, self.ime, view)
         now = self.total_cycles
         last = self._poll_last
         self._poll_last = (state, now)
         if last is None or last[0] != state or now - last[1] != length:
             return
         horizon = self._poll_horizon()
+        if io:
+            change = ppu.dots_to_next_event() if io == 2 else ppu.dots_to_ly_change()
+            if change is not None and change < horizon:
+                horizon = change
         passes = min((horizon - 1 - self._lag) // length, (target - now) // length)
         if passes > 0:
             t = passes * length
@@ -762,9 +799,8 @@ class CPU(InstructionImplementations):
         that request nothing dispatchable (mode changes with no STAT source
         enabled, VBlank with its interrupt off) don't count: the timer and PPU
         can be advanced through them in one batch with the same result. Zero
-        while OAM DMA, a serial transfer or a TIMA reload is in progress."""
-        if (self.memory._dma_busy or self._serial_bits or self._timer_overflow_cycles
-                or self._tima_reloaded):
+        while OAM DMA or a TIMA reload is in progress."""
+        if self.memory._dma_busy or self._timer_overflow_cycles or self._tima_reloaded:
             return 0
         d = self.memory._data
         if d[0xFFFF] & d[0xFF0F] & 0x1F:
@@ -820,6 +856,8 @@ class CPU(InstructionImplementations):
             c = self._system_counter
             overflow_at = ((c >> shift) + 256 - d[0xFF05]) << shift
             horizon = min(horizon, max(0, (((overflow_at - c + 3) >> 2) << 2) - 4))
+        if enabled & 0x08 and self._serial_bits:
+            horizon = min(horizon, self._serial_horizon())
         return horizon
 
     def run_until(self, max_cycles: int) -> None:
