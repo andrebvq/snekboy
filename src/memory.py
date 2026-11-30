@@ -18,6 +18,7 @@ Memory Map:
 from typing import Optional
 from src.utils import validate_byte, validate_word, MemoryRanges
 from src.joypad import Joypad
+from src.apu import APU
 from src.cartridge import make_cartridge
 from src.gameboy_doctor import should_override_ly_register, get_overridden_ly_value  # Gameboy Doctor integration
 
@@ -52,6 +53,9 @@ class Memory:
 
         # Flag to bypass PPU mode restrictions (for internal PPU access)
         self._bypass_ppu_restrictions = False
+
+        # Sound: register writes go to the APU (src/apu.py)
+        self.apu = APU(self)
 
         # Joypad controller (needs CPU for interrupt callback)
         if cpu:
@@ -216,6 +220,8 @@ class Memory:
                     self._cpu._trigger_timer_tick()
                 if self._cpu._serial_bits and self._cpu._system_counter & 0x100:
                     self._cpu._serial_shift()
+                if self._cpu._system_counter & 0x1000:
+                    self.apu.tick(self.apu.t)       # frame sequencer: DIV bit 4 falls
                 self._cpu._system_counter = 0
             return
 
@@ -326,6 +332,11 @@ class Memory:
             # Copies 0xA0 (160) bytes
             self._start_oam_dma(value)
             self._data[address] = value
+            return
+
+        # Sound registers and wave RAM
+        if 0xFF10 <= address <= 0xFF3F:
+            self.apu.write(address, value)
             return
 
         # Serial port transfer (test ROM output)
@@ -474,6 +485,7 @@ class Memory:
         self._data[0xFF24] = 0x77  # NR50
         self._data[0xFF25] = 0xF3  # NR51
         self._data[0xFF26] = 0xF1  # NR52
+        self.apu.post_boot()
 
         # Initialize Video Registers (DMG boot ROM does this)
         self._data[0xFF40] = 0x91  # LCDC: LCD on, BG on

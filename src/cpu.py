@@ -46,6 +46,7 @@ class CPU(InstructionImplementations):
         # Create memory with reference to this CPU
         self.memory = memory if memory else Memory(cpu=self)
         self.memory._cpu = self   # a Memory passed in must also reach the CPU's timer
+        self.apu = self.memory.apu
         self.memory.joypad.interrupt_callback = self._request_interrupt
 
         # Create PPU with reference to memory and interrupt callback
@@ -250,6 +251,11 @@ class CPU(InstructionImplementations):
                     self._update_timers_exact(cycles)
                     return
                 d[0xFF05] = tima
+        apu = self.apu
+        t0 = apu.t
+        apu.t = t0 + cycles * 4
+        if (new >> 13) != (old >> 13):          # frame sequencer: counter bit 12 falls
+            apu.ticks(t0, old, (new >> 13) - (old >> 13))
         if self._serial_bits:
             for _ in range(min((new >> 9) - (old >> 9), self._serial_bits)):
                 self._serial_shift()
@@ -287,6 +293,9 @@ class CPU(InstructionImplementations):
             # Increment system counter (4 T-cycles per M-cycle)
             prev_counter = self._system_counter
             self._system_counter = (self._system_counter + 4) & 0xFFFF
+            self.apu.t += 4
+            if prev_counter & 0x1000 and not self._system_counter & 0x1000:
+                self.apu.tick(self.apu.t)       # frame sequencer
 
             # Serial (internal clock, 8192 Hz): one bit per falling edge of counter bit 8
             if self._serial_bits and prev_counter & 0x100 and not self._system_counter & 0x100:
