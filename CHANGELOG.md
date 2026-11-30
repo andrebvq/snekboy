@@ -5,8 +5,39 @@ request with a matching git tag. The [Developer's Logbook](docs/developer_logboo
 explains every release in depth: what was wrong, how it was diagnosed, and why each
 fix is correct.
 
-Test counts: Blargg = 33 non-sound ROMs (the 12 `dmg_sound` ROMs are counted separately), mooneye = 111 ROMs, unit tests = pytest.
+Test counts: Blargg = 33 non-sound ROMs (the 13 `dmg_sound` ROMs are counted separately), mooneye = 111 ROMs, unit tests = pytest.
 Speed is uncapped frames per second on Python 3.10; 59.73 is full speed.
+
+## 0.9.11 — Sound, part 2
+
+- The wave channel (3) is heard: 32 4-bit samples from wave RAM through a
+  one-byte buffer, volume 100/50/25%; after a trigger the buffer is kept
+  and the first read (of position 1) comes one period plus 6 cycles later.
+- DMG wave RAM rules: while the channel plays, the CPU reaches wave RAM
+  only in the 2 cycles after the channel reads it, and only the byte being
+  read (reads otherwise 0xFF, writes lost); a retrigger 1-2 cycles before a
+  read corrupts the start of wave RAM. The timing constants were fitted to
+  Blargg's `dmg_sound` 09, 10 and 12.
+- The noise channel (4) is heard: the 15-bit (and 7-bit) shift register,
+  with its sequences tabulated at start-up, so its cost doesn't depend on
+  its clock rate (up to 524,288 clocks per second).
+- One renderer for all channels (a held value, then a repeating list of
+  levels), with the exact per-sample average; channels mixed as running
+  totals. Sample positions are computed from each sample's time, which
+  fixes a rounding error on samples that fall exactly on an edge.
+- I/O register reads skip the checks for other memory regions: a read of
+  LY takes 478 ns instead of 718.
+- `tests/run_all_test_roms.py`: every ROM is run a frame at a time and
+  watched on the serial port and at $A000, with cycle limits of about
+  twice what each needs. 18 of 19 pass in about two minutes (was 12, with
+  4 timeouts of ROMs that pass); `interrupt_time` needs Game Boy Color.
+- Blargg `dmg_sound`: 13 of 13 (combined and 12 singles; was 9). All other
+  test ROM results, game states, screens and instruction traces unchanged.
+- Speed (uncapped, Python 3.10, alternating against 0.9.10): with sound on
+  about 4% slower (two more channels); with sound off unchanged (identical
+  profile). On Python 3.11 the slowest game with sound on measures 91.
+- 40 new unit tests (867): the cycle-by-cycle reference covers all four
+  channels; wave RAM access, noise tables, filter for wave and noise.
 
 ## 0.9.10 — Sound, part 1
 

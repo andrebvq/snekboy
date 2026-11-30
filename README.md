@@ -1,6 +1,6 @@
 # SnekBoy
 
-SnekBoy is an original Game Boy (DMG) emulator written in pure Python, with pygame for the display and input. It models the Sharp LR35902 CPU, the timer, the interrupts, the picture processing unit (PPU), OAM DMA, the serial port, the sound registers and the common cartridge mappers, timed to the individual memory access. It runs the commercial games it has been tested with, and every DMG-specific mooneye acceptance test passes. Sound is played for the two square-wave channels; the wave and noise channels are not heard yet.
+SnekBoy is an original Game Boy (DMG) emulator written in pure Python, with pygame for the display and input. It models the Sharp LR35902 CPU, the timer, the interrupts, the picture processing unit (PPU), OAM DMA, the serial port, the sound registers and the common cartridge mappers, timed to the individual memory access. It runs the commercial games it has been tested with, and every DMG-specific mooneye acceptance test passes. All four sound channels are played.
 
 <img width="462" height="176" alt="SnekBoy" src="https://github.com/user-attachments/assets/cd4fc784-ecff-4798-a9d1-94cecba4cec5" />
 
@@ -17,10 +17,10 @@ The project is a learning exercise in hardware emulation: it aims to be correct 
 | Graphics | Background, window and sprites; pixel-exact on dmg-acid2; mode-3 length varies with scroll, window and sprites |
 | Cartridges | ROM only, MBC1 (including 1 MB multicarts), MBC2, MBC3 (with real-time clock), MBC5; battery saves |
 | Other hardware | Timer with all edge cases tested by mooneye; OAM DMA; the DMG OAM corruption bug; serial port timing (no link partner); joypad |
-| Sound | All registers, the frame sequencer, length, sweep and envelope for the four channels, exact to the cycle; the two square-wave channels are heard (48 kHz stereo, averaged per sample) |
-| Not implemented | Sound of the wave and noise channels; Game Boy Color |
+| Sound | All four channels: two square waves, the wave channel and noise. Every register, the frame sequencer, length, sweep, envelope and the DMG's wave RAM access rules, exact to the cycle; 48 kHz stereo, each sample averaged over its interval |
+| Not implemented | Game Boy Color |
 | Debugger | Optional window (`D` key): live disassembly, registers, stack, decoded I/O registers; memory view; tiles, background map and sprites; pause, single-step, code and write breakpoints |
-| Speed | Uncapped, 10 of the 11 commercial games tested emulate faster than the hardware in gameplay on Python 3.10 with sound off (9 of 11 with sound on), the others at about full speed; on Python 3.11 all 11 have room to spare. The window is paced to the hardware's 59.73 fps |
+| Speed | Uncapped on Python 3.10, 9 of the 11 commercial games tested emulate clearly faster than the hardware in gameplay, with or without sound; the two Pokémon games run at about full speed. On Python 3.11 all 11 have room to spare with sound on. The window is paced to the hardware's 59.73 fps |
 
 ## Quick start
 
@@ -90,11 +90,11 @@ The window loop asks the CPU to run 70,224 T-cycles, one frame, with `cpu.run_un
 | Blargg `cpu_instrs` (combined and 11 singles) | 12 / 12 | — |
 | Blargg `instr_timing`, `mem_timing`, `mem_timing-2`, `halt_bug` | 9 / 9 | — |
 | Blargg `interrupt_time` | 0 / 1 | Needs Game Boy Color double speed |
-| Blargg `dmg_sound` (12 singles) | 9 / 12 | 09, 10 and 12 test wave RAM access while the wave channel plays, which is not emulated yet |
+| Blargg `dmg_sound` (combined and 12 singles) | 13 / 13 | — |
 | Blargg `oam_bug` | 8 / 9 | `7-timing_effect` alone is too slow to finish (over 40 billion cycles); the combined ROM, which includes it, passes |
 | mooneye-test-suite (DMG-relevant set) | 94 / 111 | Every failure targets another model (DMG0, MGB, SGB, CGB, AGB) |
 | dmg-acid2 | exact | 0 wrong pixels against the reference image |
-| Unit tests (pytest) | 827 / 827 | — |
+| Unit tests (pytest) | 867 / 867 | — |
 
 The mooneye ROMs are not included in this repository.
 
@@ -104,18 +104,18 @@ Measured by a harness on a set of 11 commercial games covering every supported m
 
 | Python | Uncapped gameplay fps | Faster than full speed |
 |---|---|---|
-| 3.10 | 57 to 242 (sound off) | 10 of 11; the other at 57-62 |
-| 3.10, sound on | 56 to 187 | 9 of 11; the two Pokémon games at 56-60 |
-| 3.11 | 103 to 337 (0.9.9, without sound); the slowest with sound on, 91 | 11 of 11 |
+| 3.10, sound off | 63 to 243 | 9 of 11 clearly; the two Pokémon games at about full speed (57-64 across days) |
+| 3.10, sound on | 58 to 177 | 9 of 11; the two Pokémon games at 58-64 |
+| 3.11, sound on | the slowest three 91 to 113 | 11 of 11 |
 
-Sound costs about 10% on average while it plays (the samples are computed only then) and about 2% when off. Python 3.11 runs SnekBoy 1.4-1.7× faster than 3.10 and is recommended. Games that wait for the next frame with `HALT`, or in a loop that polls a flag in RAM, LY or STAT, run fastest: those waits are skipped. The games that cost the most per emulated frame are the ones that do the most work in their own code.
+Sound costs about 9% on average while it plays (the samples are computed only then) and nothing measurable when off. Python 3.11 runs SnekBoy 1.4-1.7× faster than 3.10 and is recommended. Games that wait for the next frame with `HALT`, or in a loop that polls a flag in RAM, LY or STAT, run fastest: those waits are skipped. The games that cost the most per emulated frame are the ones that do the most work in their own code.
 
 ## Testing
 
 ```bash
 pip install pytest
-python -m pytest tests            # 827 unit tests, about three minutes
-python tests/run_all_test_roms.py # Blargg ROMs from test_roms/, including the sound tests
+python -m pytest tests            # 867 unit tests, about three minutes
+python tests/run_all_test_roms.py # 19 Blargg ROMs from test_roms/, about two minutes
 ```
 
 The unit tests cover each component. Several are differential: the optimised paths are run against the generic code on random states, and each such test was checked by planting a bug and confirming that it fails. [tests/README.md](tests/README.md) lists what each file covers.
@@ -156,7 +156,7 @@ A code breakpoint stops the game just before that instruction runs; a write brea
 
 | Document | Contents |
 |---|---|
-| [Developer's Logbook](docs/developer_logbook.html) | Every release from 0.1 to 0.9.10, and a step-by-step chapter on how the sound was built: the state of the emulator, the problems and their diagnosis, each fix with the hardware behaviour behind it, and how it was verified. Open it in a browser. |
+| [Developer's Logbook](docs/developer_logbook.html) | Every release from 0.1 to 0.9.11, and a step-by-step chapter on how the sound was built: the state of the emulator, the problems and their diagnosis, each fix with the hardware behaviour behind it, and how it was verified. Open it in a browser. |
 | [docs/architecture.md](docs/architecture.md) | How the emulator is built: components, timing model, frame loop, optimisations |
 | [docs/gameboy_reference.md](docs/gameboy_reference.md) | Compact Game Boy hardware reference: memory map, registers, timings |
 | [docs/opcode_reference.md](docs/opcode_reference.md) | Instruction groups with cycles and flag effects |
@@ -166,7 +166,7 @@ A code breakpoint stops the game just before that instruction runs; a write brea
 
 ## Versioning
 
-**Current version: 0.9.10 (Sound, part 1).** A new APU emulates every sound register, the frame sequencer, length counters, sweep and envelope for all four channels, exact to the cycle, so games read back the hardware's channel status. The two square-wave channels are played at 48 kHz in stereo, with dynamic rate control against the sound card's clock. M mutes, `--no-sound` turns sound off. Blargg `dmg_sound`: 9 of 12 (was 0); the wave and noise channels follow in 0.9.11.
+**Current version: 0.9.11 (Sound, part 2).** The wave and noise channels are heard, so all four sound channels play. The DMG's rules for reaching wave RAM while the wave channel plays are emulated to the cycle, and all 13 Blargg `dmg_sound` ROMs pass (was 9). The noise register's sequences are tabulated once, so noise costs no more than a square wave. The repository's test ROM runner now reads results from cartridge RAM as well as the serial port: 18 of 19 pass, the other needs Game Boy Color.
 
 Releases are numbered 0.x while features and accuracy are being built. From 0.9 onwards, performance and polish releases are numbered 0.9.1, 0.9.2 and so on until 1.0. Each release is a tagged merge of one pull request. [CHANGELOG.md](CHANGELOG.md) lists every release, and the [Developer's Logbook](docs/developer_logbook.html) explains each one in depth.
 
@@ -178,7 +178,7 @@ Releases are numbered 0.x while features and accuracy are being built. From 0.9 
 | [GBEDG](https://github.com/Hacktix/GBEDG) | Timer, PPU and edge-case details |
 | [Opcode table](https://www.pastraiser.com/cpu/gameboy/gameboy_opcodes.html) | Instruction lengths, cycles and flags |
 | [Blargg's test ROMs](https://gbdev.gg8.se/files/roms/blargg-gb-tests/) (Shay Green) | CPU, timing, HALT and sound tests |
-| [Gameboy sound hardware](https://gbdev.gg8.se/wiki/articles/Gameboy_sound_hardware) (gbdev wiki) | Sound: frame sequencer, quirks, power behaviour |
+| [Gameboy sound hardware](https://gbdev.gg8.se/wiki/articles/Gameboy_sound_hardware) (gbdev wiki) | Sound: frame sequencer, quirks, power behaviour, wave RAM, noise register |
 | [mooneye-test-suite](https://github.com/Gekkio/mooneye-test-suite) (Joonas Javanainen) | Hardware edge cases per model |
 | [dmg-acid2](https://github.com/mattcurrie/dmg-acid2) (Matt Currie) | PPU rendering test |
 | [Gameboy Doctor](https://github.com/robert/gameboy-doctor) (Robert Heaton) | CPU log comparison |

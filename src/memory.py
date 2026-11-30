@@ -106,6 +106,18 @@ class Memory:
         if 0xC000 <= address < 0xE000 or address >= 0xFF80:
             return self._data[address]
 
+        # I/O registers (0xFF00-0xFF7F). None of the checks below (cartridge
+        # RAM, OAM, VRAM, echo RAM) applies to them, so they are handled first.
+        if address >= 0xFF00:
+            if address == 0xFF00:               # P1/JOYP - joypad
+                return self.joypad.read_p1()
+            if address == 0xFF44 and self._doctor_ly_override:
+                # Gameboy Doctor: LY reads 0x90 (VBlank) to avoid timing issues
+                return get_overridden_ly_value()
+            if 0xFF30 <= address <= 0xFF3F:     # wave RAM: limited while channel 3 plays
+                return self.apu.read_wave_ram(address)
+            return self._data[address] | _IO_READ_MASK[address - 0xFF00]
+
         # Cartridge RAM (0xA000-0xBFFF) goes through the memory bank controller
         if 0xA000 <= address <= 0xBFFF and self.cartridge:
             return self.cartridge.read_ram(address)
@@ -137,22 +149,11 @@ class Memory:
                     if self._cpu.ppu.vram_locked:
                         return 0xFF  # Return 0xFF for blocked reads
 
-        # P1/JOYP register (0xFF00) - Joypad
-        if address == 0xFF00:
-            return self.joypad.read_p1()
-
-        # Gameboy Doctor: Override LY register to 0x90 (VBlank) to avoid timing issues
-        if address == 0xFF44 and self._doctor_ly_override:
-            return get_overridden_ly_value()
-
         # Handle special memory regions
         if address >= MemoryRanges.ECHO_RAM_START and address <= MemoryRanges.ECHO_RAM_END:
             # Echo RAM mirrors C000-DDFF
             mirror_address = address - 0x2000
             return int(self._data[mirror_address])
-
-        if 0xFF00 <= address <= 0xFF7F:
-            return self._data[address] | _IO_READ_MASK[address - 0xFF00]
 
         return int(self._data[address])
     

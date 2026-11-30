@@ -4,9 +4,9 @@
 
 ```bash
 pip install pytest
-python -m pytest tests                 # all 827 unit tests, about three minutes
+python -m pytest tests                 # all 867 unit tests, about three minutes
 python -m pytest tests/test_ppu.py -q  # one file
-python tests/run_all_test_roms.py      # Blargg ROMs from test_roms/, sound tests included
+python tests/run_all_test_roms.py      # 19 Blargg ROMs from test_roms/, about two minutes
 ```
 
 `test_display.py` uses SDL's dummy video driver, so no window opens.
@@ -34,7 +34,7 @@ python tests/run_all_test_roms.py      # Blargg ROMs from test_roms/, sound test
 | `test_timeline.py` | 16 | A captured frame leaves the machine exactly as a plain run does, and existing wrappers are put back; the PPU modes of every line and the drawing lengths against the PPU's own; I/O reads at the same line and dot as in a plain run; blocked VRAM reads; the STAT interrupt and LY=LYC at the LYC line; the Timeline tab (headless) |
 | `test_display.py` | 2 | Palette shades and palette switching |
 | `test_pacing.py` | 11 | Frame pacing on a simulated clock: the hardware's rate however late each sleep wakes, a slow game runs unpaced, no burst of frames after a stall, short delays made up, the fps readout; one check on the real clock |
-| `test_apu.py` | 89 | Frame-sequencer ticks from the timer's fast path against the exact path (20 random programs) and every 8,192 cycles, the DIV-write tick; lazy rendering against a T-cycle-by-T-cycle reference on random register scripts (two sample spacings); a sample on a duty edge; the box filter against a numerical average; envelope; length counters through power off; rendering doesn't change emulation; samples per frame; rate control, the sample queue, the refill after an underrun, and a simulated drifting sound card |
+| `test_apu.py` | 129 | Frame-sequencer ticks from the timer's fast path against the exact path (20 random programs) and every 8,192 cycles, the DIV-write tick; lazy rendering of all four channels against a T-cycle-by-T-cycle reference on random register scripts (two sample spacings; each channel checked to be heard); a sample on a duty edge; the box filter against a numerical average, for squares, wave and noise; wave RAM access while playing and the retrigger corruption; wave volume levels; where the wave position stops; the noise cycles, table jumps against clocking, and periods; envelope (channels 2 and 4); length counters through power off; rendering doesn't change emulation; samples per frame; rate control, the sample queue, the refill after an underrun, and a simulated drifting sound card |
 | `test_joypad.py` | script | P1 group selection and button bits; its checks run when pytest imports it |
 
 ### Differential tests and planted bugs
@@ -43,7 +43,7 @@ Each optimisation (timer fast path, dispatch table, dedicated handlers, HALT ski
 
 ## Test ROMs
 
-`test_roms/` holds Blargg's test ROMs with their sources. `run_all_test_roms.py` runs seven of them and reads the result from the serial output: `cpu_instrs`, `03-op sp,hl`, `instr_timing`, `interrupt_time`, both `mem_timing`, and `halt_bug`. The ROMs report by printing "Passed" or "Failed". `interrupt_time` is expected to fail, because it needs Game Boy Color double speed. It then runs the 12 `dmg_sound` singles, which report through cartridge RAM at $A000; 09, 10 and 12 are expected to fail until the wave channel plays (0.9.11).
+`test_roms/` holds Blargg's test ROMs with their sources. `run_all_test_roms.py` runs 19 of them, one frame at a time, in about two minutes: `cpu_instrs`, `03-op sp,hl`, `instr_timing`, `interrupt_time`, both `mem_timing`, `halt_bug`, and the 12 `dmg_sound` singles. A ROM reports either by printing "Passed" or "Failed" through the serial port, or (the newer ones) through cartridge RAM at $A000; the runner watches both. Each has a cycle limit of about twice what it needs. `interrupt_time` is expected to fail, because it needs Game Boy Color double speed; the other 18 pass. (Until 0.9.11 the runner stepped one instruction at a time, watched only the serial port and had limits set for an older, slower emulator, so four ROMs that pass timed out.)
 
 The release results in the main README (all 33 non-sound Blargg ROMs, 111 mooneye ROMs, dmg-acid2) come from a separate harness that is not part of the repository. The mooneye ROMs and dmg-acid2 are not distributed here.
 
