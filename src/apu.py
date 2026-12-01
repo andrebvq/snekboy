@@ -7,7 +7,7 @@ playing 32 4-bit samples from wave RAM, and a noise channel driven by a
 sequencer and the DMG's wave RAM access rules are emulated, and all four
 channels are heard.
 
-How it runs (see the Developer's Logbook, "Sound, step by step"):
+How it runs (see the Developer's Guide, "Sound, step by step"):
 
 - The state changes only at register writes and frame-sequencer ticks. Both
   are applied at the exact T-cycle they happen, so what the CPU reads back
@@ -211,7 +211,7 @@ class Noise(Enveloped):
 
 
 # DMG wave timing, in T-cycles (fitted to Blargg's dmg_sound 09, 10 and 12;
-# see the Developer's Logbook, "Sound, step by step"):
+# see the Developer's Guide, "Sound, step by step"):
 WAVE_TRIGGER_DELAY = 6      # the first sample read comes one period + this after a trigger
 WAVE_ACCESS_OFFSET = 0      # the CPU reaches wave RAM only between this many
 WAVE_ACCESS_WINDOW = 2      # and this many more T-cycles after a sample read

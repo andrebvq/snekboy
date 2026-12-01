@@ -285,10 +285,7 @@ class CPU(InstructionImplementations):
                     self.memory._data[0xFF05] = tma
                     self._tima_reloaded = True
 
-                    # Set timer interrupt flag
-                    if_flags = self.memory.read_byte(0xFF0F)
-                    if_flags |= 0x04
-                    self.memory.write_byte(0xFF0F, if_flags)
+                    self._request_interrupt(2)
 
             # Increment system counter (4 T-cycles per M-cycle)
             prev_counter = self._system_counter

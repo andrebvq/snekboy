@@ -63,7 +63,10 @@ def test_capture_leaves_the_same_state_as_a_plain_run(seed):
     for cpu in (a, b):                          # and carries on the same afterwards
         cpu.run_until_cycle(cpu.total_cycles + 2 * FRAME)
     assert (_regs(a), _world(a)) == (_regs(b), _world(b))
-    assert not {"_advance", "_service_interrupt"} & set(a.__dict__)
+    assert not {"_advance", "_service_interrupt", "_request_interrupt"} & set(a.__dict__)
+    assert "step" not in a.ppu.__dict__
+    assert a.ppu.interrupt_callback == a._request_interrupt
+    assert a.memory.joypad.interrupt_callback == a._request_interrupt
     assert not {"read_byte", "write_byte"} & set(a.memory.__dict__)
     assert "_render_scanline" not in a.ppu.__dict__
 
@@ -109,28 +112,27 @@ def test_modes_match_the_ppu(seed):
     start = _at_frame_start(cpu)
     tl = capture_frame(cpu, start + FRAME)
     # The run starts and ends on instruction boundaries, so a few M-cycles past one frame
-    assert tl.complete and FRAME // 4 <= len(tl.samples) < FRAME // 4 + 8
+    assert tl.complete and FRAME <= len(tl.samples) < FRAME + 32
     rows = {}
-    for ly, dot, mode, *_ in tl.samples[:FRAME // 4]:          # each 4-dot slot of a frame once
-        key = (ly, dot) if dot >= 4 else ((ly - 1) % 154, 456)  # dot 0: the M-cycle ended a line
-        rows.setdefault(key[0], []).append((key[1], mode))
+    for ly, dot, mode, *_ in tl.samples[:FRAME]:               # each dot of a frame once
+        rows.setdefault(ly, []).append((dot, mode))
     rows = {ly: [m for _, m in sorted(v)] for ly, v in rows.items()}
-    assert sorted(rows) == list(range(154)) and all(len(m) == 114 for m in rows.values())
+    assert sorted(rows) == list(range(154)) and all(len(m) == 456 for m in rows.values())
     assert len(tl.lines) == 144
     lengths = set()
     for ly in range(144):
         modes = rows[ly]
-        oam = (80 + LINE0_DELAY if ly == 0 else 80) // 4              # OAM search: 80 dots (76 on line 0)
+        oam = 80 + LINE0_DELAY if ly == 0 else 80                     # OAM search: 80 dots (76 on line 0)
         assert modes[:oam] == [2] * oam
         drawing = modes.count(3)
         exact = tl.lines[ly]["length"]
-        assert exact - 4 < 4 * drawing < exact + 4, (ly, drawing, exact)   # seen at 4-dot steps
-        assert modes == [2] * oam + [3] * drawing + [0] * (114 - oam - drawing)
+        assert drawing == exact, (ly, drawing, exact)                 # exact to the dot
+        assert modes == [2] * oam + [3] * drawing + [0] * (456 - oam - drawing)
         lengths.add(exact)
         info = tl.lines[ly]
         assert exact == 172 + info["fine"] + info["window"] + info["sprites"]
     assert len(lengths) > 1                                       # the scene does vary them
-    assert all(m == [1] * 114 for ly, m in rows.items() if ly >= 144)
+    assert all(m == [1] * 456 for ly, m in rows.items() if ly >= 144)
 
 
 @pytest.mark.parametrize("seed", range(3))
@@ -171,15 +173,15 @@ def test_blocked_vram_reads_are_marked():
     cpu.run_until_cycle(FRAME)
     start = _at_frame_start(cpu)
     tl = capture_frame(cpu, start + FRAME)
-    mode_at = {s_t: s[2] for s_t, s in zip(range(4, FRAME + 4, 4), tl.samples)}
+    mode_at = {t: s[2] for t, s in enumerate(tl.samples)}       # mode during each dot
     blocked = [a for a in tl.accesses if a[7]]
     free = [a for a in tl.accesses if not a[7]]
     assert blocked and free
     assert all(a[5] == 0xFF for a in blocked) and all(a[5] == 0x5A for a in free)
     assert all(a[4] == 0x8000 and a[3] == 0x0150 for a in tl.accesses)
     # A blocked read happens while drawing (or in the 4 dots VRAM locks before it)
-    assert all(mode_at.get(a[0] + 4) == 3 or mode_at.get(a[0] + 8) == 3 for a in blocked)
-    assert all(mode_at.get(a[0] + 4) in (0, 1) or 76 > a[2] for a in free)
+    assert all(mode_at.get(a[0]) == 3 or mode_at.get(a[0] + 4) == 3 for a in blocked)
+    assert all(mode_at.get(a[0]) in (0, 1) or 76 > a[2] for a in free)
 
 
 def test_stat_interrupt_on_the_lyc_line():
@@ -204,8 +206,8 @@ def test_stat_interrupt_on_the_lyc_line():
     vb = [e for e in tl.events if e[3] == "VBlank starts"]
     assert [(e[1], e[2]) for e in vb] == [(144, 0)]
     # IE has only STAT, so the VBlank bit set a frame earlier is still pending:
-    # setting it again is not a change, and no new request shows
-    assert not [e for e in tl.events if e[3] == "request VBlank"]
+    # the new request is shown as such
+    assert [(e[1], e[2]) for e in tl.events if e[3] == "request VBlank (already pending)"] == [(144, 0)]
     # The CPU's own IF write (in setup) is never reported as a request
     cpu2 = _program([0x3E, 0x04, 0xE0, 0x0F, 0x18, 0xFA])      # LD A,4; LDH (IF),A; JR
     tl2 = capture_frame(cpu2, cpu2.total_cycles + FRAME)
@@ -251,3 +253,19 @@ def test_timeline_tab(monkeypatch):
     assert win.list_top == 3
     rec.detach()
     win.close()
+
+
+def test_events_are_exact_to_the_dot():
+    """Mode changes and STAT requests at the PPU's own dots: with the HBlank
+    STAT source, each request is at the dot drawing ends on that line."""
+    cpu = _program([0x00, 0x18, 0xFD], [0x3E, 0x08, 0xE0, 0x41])     # STAT: HBlank source
+    _busy_scene(cpu, 1)
+    cpu.run_until_cycle(FRAME)
+    start = _at_frame_start(cpu)
+    tl = capture_frame(cpu, start + FRAME)
+    req = {e[1]: e[2] for e in tl.events if e[3].startswith("request STAT")}
+    assert len(req) >= 140
+    for ly, dot in req.items():
+        if ly < 144 and ly in tl.lines:
+            assert dot == (80 + LINE0_DELAY if ly == 0 else 80) + tl.lines[ly]["length"], ly
+    assert any(d % 4 for d in req.values())          # not only at multiples of 4

@@ -1,9 +1,9 @@
 """The debugger window: a second pygame window, redrawn once per emulated frame
 (every other frame while the game runs).
 
-Three tabs: CPU (code, registers, stack, I/O), Memory (hex view, write
-breakpoints) and Video (tiles, background map, sprites). Only the visible tab
-is drawn.
+Four tabs: CPU (code, registers, stack, I/O), Memory (hex view, write
+breakpoints), Video (tiles, background map, sprites) and Timeline (one
+captured frame, dot by dot). Only the visible tab is drawn.
 
 It shares pygame's event queue with the game window, so the game keys and
 D/F5-F8 work whichever window has focus. Uses pygame's SDL2 window API
@@ -567,14 +567,11 @@ class DebuggerWindow:
         w, rows = 456, 154 * 3
         pix = bytearray(w * rows)
         for ly, dot, mode, stat, halted, dma, lcd in tl.samples:
-            colour = (TL_MODE[mode] + (4 if halted else 0)) if lcd else 10
-            lane = 11 if dma else 9 if stat else colour
-            for line, a, b in ((ly, max(0, dot - 4), dot), (ly - 1, 452 + dot, 456)) if dot < 4 else ((ly, dot - 4, dot),):
-                if 0 <= line < 154 and a < b:
-                    p = line * 3 * w
-                    pix[p + a:p + b] = bytes([colour]) * (b - a)
-                    pix[p + w + a:p + w + b] = bytes([colour]) * (b - a)
-                    pix[p + 2 * w + a:p + 2 * w + b] = bytes([lane]) * (b - a)
+            if 0 <= ly < 154 and 0 <= dot < w:
+                colour = (TL_MODE[mode] + (4 if halted else 0)) if lcd else 10
+                p = ly * 3 * w + dot
+                pix[p] = pix[p + w] = colour
+                pix[p + 2 * w] = 11 if dma else 9 if stat else colour
         img = pygame.image.frombytes(bytes(pix), (w, rows), "P")
         img.set_palette(TL_PALETTE)
         img = pygame.transform.scale(img, (w * 2, rows))
@@ -639,8 +636,8 @@ class DebuggerWindow:
             pygame.draw.rect(self.surface, colour, (x, ly0 + 3, 10, 10))
             self._text(label, x + 14, ly0)
             x += self.font.size(label)[0] + 26
-        self._text("Darker colours: CPU halted. Positions are exact to the M-cycle (4 dots);"
-                   " dispatches to the instruction.", gx, ly0 + lh + 2, DIM)
+        self._text("Darker colours: CPU halted. PPU positions are exact to the dot; CPU accesses"
+                   " to the M-cycle, dispatches to the instruction.", gx, ly0 + lh + 2, DIM)
 
         # At the mouse / summary
         lower = box.bottom + 10

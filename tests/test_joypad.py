@@ -90,3 +90,20 @@ print("  D-Pad Up:      'I' key")
 print("  D-Pad Down:    'K' key")
 print("  D-Pad Left:    'J' key")
 print("  D-Pad Right:   'L' key")
+
+
+def test_interrupt_only_when_a_selected_line_falls():
+    """The joypad interrupt is a 1 -> 0 edge of a selected P1 line: pressing a
+    button of the other group, or one sharing a line already low, requests nothing."""
+    requests = []
+    j = Joypad()
+    j.interrupt_callback = requests.append
+    j.write_p1(0xEF)                    # directions selected
+    j.press_button('a')                 # other group
+    assert requests == []
+    j.press_button('right')             # bit 0 falls
+    assert requests == [4]
+    j.press_button('b')                 # bit 1 of the other group; bit 0 already low
+    assert requests == [4]
+    j.press_button('left')              # bit 1 falls
+    assert requests == [4, 4]

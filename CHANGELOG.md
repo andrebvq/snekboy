@@ -8,6 +8,33 @@ fix is correct.
 Test counts: Blargg = 33 non-sound ROMs (the 13 `dmg_sound` ROMs are counted separately), mooneye = 111 ROMs, unit tests = pytest.
 Speed is uncapped frames per second on Python 3.10; 59.73 is full speed.
 
+## 1.0.0 — Complete DMG
+
+- The Developer's Guide (`docs/developer_guide.html`): a course from binary
+  numbers to every part of the source, in 14 chapters and a glossary. Each
+  chapter explains the hardware, shows the code that models it, and ends
+  with questions; small widgets convert numbers, compute ADD's flags, name
+  any address and decode a tile row. "Sound, step by step" moved there from
+  the logbook. `tests/test_developer_guide.py` checks that each of its 53
+  code excerpts still appears line for line in its source file.
+- Debugger timeline exact to the dot: a capture steps the PPU one dot at a
+  time, so modes, LY=LYC, VBlank and the rest are drawn and listed at their
+  exact dot (was 4 dots). Interrupt requests are recorded where they are made,
+  including requests for an interrupt already pending in IF, shown as such.
+  A capture takes about 0.13 s per frame (was 0.06 s).
+- The timer's overflow requests its interrupt through the CPU's request
+  function like every other source (no change in behaviour).
+- Re-verification of the whole emulator against 0.9.12: the 11 games and
+  dmg-acid2 identical (state, screenshots, instruction traces); Blargg
+  31/33, mooneye 94/111 and Mealybug 19/24 unchanged. 27 bugs planted across
+  every component: 20 caught by the unit tests. Of the other 7, 6 now have
+  unit tests that catch them (3 of these were also caught by test ROMs), and
+  1, a lazy-sync budget one M-cycle longer, is equivalent: it cannot change
+  anything a program sees.
+- Speed (uncapped, alternating against 0.9.12, Python 3.10 and 3.11):
+  unchanged within run-to-run noise.
+- 17 new unit tests (1053).
+
 ## 0.9.12 — Mid-line raster effects
 
 - Register changes made during pixel transfer (LCDC, SCY, SCX, BGP, OBP0,
