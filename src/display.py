@@ -114,6 +114,10 @@ class Display:
                 return False
             if event.type == pygame.WINDOWCLOSE:
                 return False                # the game window; QUIT only comes with the last window
+            if event.type == pygame.WINDOWFOCUSLOST:
+                if joypad:                  # key releases now go to another window:
+                    joypad.release_all()    # don't leave a button held down
+                continue
             elif event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_ESCAPE:
                     return False

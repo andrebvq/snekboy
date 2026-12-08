@@ -52,3 +52,7 @@ exclude = ["tests*", "tools*", "docs*"]
 
 [tool.setuptools.package-data]
 src = ["**/*.py"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "tests"]

@@ -77,6 +77,12 @@ class SampleQueue:
         """Samples per channel waiting to be played."""
         return self.queued // 4
 
+    def clear(self):
+        with self._lock:
+            self._chunks.clear()
+            self._offset = 0
+            self.queued = 0
+
 
 class AudioOutput:
     """The sound card, opened through SDL's audio device API in pygame 2."""
@@ -89,6 +95,7 @@ class AudioOutput:
         self.error = None
         self._last_t = 0                # APU time at the last end_frame
         self._underruns = 0             # queue.underruns at the last end_frame
+        self._paused = False            # the debugger has the game paused
 
     def open(self):
         """Start sound. Returns False (with self.error set) if no device could
@@ -123,30 +130,55 @@ class AudioOutput:
             return
         if self.muted:                  # nothing rendered: silence of the same length
             n = int((self.apu.t - self._last_t) / self.apu.cycles_per_sample)
-            self.queue.push(bytes(n * 4))
+            data = bytes(n * 4)
         else:
-            self.queue.push(self.apu.take_samples())
+            data = self.apu.take_samples().tobytes()
         self._last_t = self.apu.t
         q = self.queue
         if q.underruns != self._underruns:
-            # The sound card ran dry (a pause, a stall, a game too slow for
-            # full speed): start again from the target with silence, as when
-            # the device opened. Rate control alone would refill it at 0.5%
-            # per frame, about 10 s with a thin buffer that keeps crackling.
+            # The sound card ran dry (a stall, a game too slow for full
+            # speed): start again from the target, as when the device opened.
+            # Rate control alone would refill it at 0.5% per frame, about 10 s
+            # with a thin buffer that keeps crackling. The silence goes in
+            # before this frame's samples, joining the gap already heard, so
+            # the sound resumes once, without a second gap after this frame.
             self._underruns = q.underruns
-            if q.fill() < TARGET // 2:
-                q.push(bytes((TARGET - q.fill()) * 4))
+            after = q.fill() + len(data) // 4
+            if after < TARGET // 2:
+                q.push(bytes((TARGET - after) * 4))
+        q.push(data)
         self.apu.cycles_per_sample = CLOCK / (SAMPLE_RATE * rate_ratio(q.fill()))
 
     def toggle_mute(self):
         """Muted, the APU stops computing samples (registers still run)."""
         self.muted = not self.muted
-        if self.device is not None:
+        if self.device is not None and not self._paused:
             if self.muted:
                 self.apu.rendering = False
             else:
                 self.apu.start_rendering()
+                self._last_t = self.apu.t
         return self.muted
+
+    def set_paused(self, paused):
+        """The debugger paused or resumed the game. While paused, the sound
+        card is stopped and stepping computes no samples, so nothing piles up;
+        on resume, sound starts again from the current moment with the buffer
+        at its target, as when the device opened."""
+        if self.device is None or paused == self._paused:
+            return
+        self._paused = paused
+        if paused:
+            self.device.pause(1)
+            self.apu.rendering = False
+            return
+        self.queue.clear()
+        self.queue.push(bytes(TARGET * 4))
+        self._underruns = self.queue.underruns
+        if not self.muted:
+            self.apu.start_rendering()
+        self._last_t = self.apu.t
+        self.device.pause(0)
 
     def close(self):
         if self.device is not None:

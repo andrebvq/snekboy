@@ -1,5 +1,7 @@
 """PPU rendering checks against Pan Docs "Tile Data" / "LCDC"."""
 
+import pytest
+
 from src.cpu import CPU
 
 
@@ -164,6 +166,42 @@ def test_stat_write_keeps_read_only_bits():
     ppu.step(100)                                 # mode 3
     mem.write_byte(0xFF41, 0x07)
     assert mem.read_byte(0xFF41) == 0x83          # mode 3, LYC flag clear (LY=2, LYC=0)
+
+
+@pytest.mark.parametrize("mode, dot, lyc, fires", [
+    (2, 40, 0, True),           # OAM scan
+    (3, 120, 0, False),         # pixel transfer: no source can be high
+    (0, 300, 0, True),          # HBlank
+    (3, 120, 20, True),         # pixel transfer, but LY=LYC
+])
+def test_dmg_stat_write_acts_as_0xff_for_a_moment(mode, dot, lyc, fires):
+    """Pan Docs, spurious STAT interrupts: on DMG writing STAT, even 0x00,
+    requests the interrupt in OAM scan, HBlank, VBlank or while LY=LYC."""
+    cpu = _booted()
+    mem, ppu = cpu.memory, cpu.ppu
+    mem.write_byte(0xFF41, 0x00)
+    _to_line_start(ppu, 20)
+    mem.write_byte(0xFF45, lyc)
+    ppu.step(dot)
+    assert mem.read_byte(0xFF41) & 0x03 == mode
+    hits = _irq_counter(ppu)
+    mem.write_byte(0xFF41, 0x00)
+    assert bool(hits) == fires
+    assert not ppu._stat_line                     # then 0x00 applies: the line falls
+
+
+def test_dmg_stat_write_in_vblank_and_no_second_request_while_high():
+    cpu = _booted()
+    mem, ppu = cpu.memory, cpu.ppu
+    _to_line_start(ppu, 150)
+    hits = _irq_counter(ppu)
+    mem.write_byte(0xFF41, 0x00)
+    assert len(hits) == 1                         # and the line falls again
+    mem.write_byte(0xFF41, 0x10)                  # rises again: VBlank source on
+    assert len(hits) == 2
+    mem.write_byte(0xFF41, 0x10)                  # already high: no new request
+    mem.write_byte(0xFF41, 0x50)
+    assert len(hits) == 2
 
 
 def test_lyc_write_matching_ly_sets_flag_and_interrupt():

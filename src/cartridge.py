@@ -15,6 +15,7 @@ Reference: Pan Docs, "MBCs".
 """
 
 import json
+import os
 import time
 
 ROM_BANK = 0x4000
@@ -65,8 +66,7 @@ class Cartridge:
 
     def save(self, path: str) -> None:
         if self.battery and self.ram:
-            with open(path, "wb") as f:
-                f.write(self.ram)
+            write_atomic(path, bytes(self.ram))
 
     def load(self, path: str) -> None:
         try:
@@ -75,6 +75,21 @@ class Cartridge:
         except FileNotFoundError:
             return
         self.ram[:len(data)] = data[:len(self.ram)]
+
+
+def write_atomic(path: str, data: bytes) -> None:
+    """Write a file so that a crash or kill mid-write leaves the old file
+    intact: write a temporary file beside it, then rename it over the old one."""
+    tmp = path + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
+def _rtc_path(sav_path: str) -> str:
+    return os.path.splitext(sav_path)[0] + ".rtc"
 
 
 NINTENDO_LOGO = slice(0x0104, 0x0134)
@@ -256,8 +271,10 @@ class MBC3(Cartridge):
     def read_ram(self, address):
         if not self.ram_enabled:
             return 0xFF
-        if 0x08 <= self.ram_bank <= 0x0C:
-            return self._latched[self.ram_bank - 0x08] if self.has_rtc else 0xFF
+        if self.ram_bank >= 0x08:          # clock registers; 0x0D-0x0F select nothing
+            if self.has_rtc and self.ram_bank <= 0x0C:
+                return self._latched[self.ram_bank - 0x08]
+            return 0xFF
         if not self.ram:
             return 0xFF
         return self.ram[(self.ram_bank * RAM_BANK + address - 0xA000) % len(self.ram)]
@@ -265,8 +282,8 @@ class MBC3(Cartridge):
     def write_ram(self, address, value):
         if not self.ram_enabled:
             return
-        if 0x08 <= self.ram_bank <= 0x0C:
-            if self.has_rtc:
+        if self.ram_bank >= 0x08:          # clock registers; 0x0D-0x0F select nothing
+            if self.has_rtc and self.ram_bank <= 0x0C:
                 self._write_rtc(self.ram_bank, value)
         elif self.ram:
             self.ram[(self.ram_bank * RAM_BANK + address - 0xA000) % len(self.ram)] = value
@@ -276,24 +293,27 @@ class MBC3(Cartridge):
     def save(self, path):
         super().save(path)
         if self.has_rtc and self.battery:
-            with open(path[:-4] + ".rtc", "w") as f:
-                json.dump({"seconds": self._now_seconds(), "time": self._clock(),
-                           "halt": self._rtc_halt, "carry": self._rtc_carry}, f)
+            state = {"seconds": self._now_seconds(), "time": self._clock(),
+                     "halt": self._rtc_halt, "carry": self._rtc_carry}
+            write_atomic(_rtc_path(path), json.dumps(state).encode())
 
     def load(self, path):
         super().load(path)
         if not self.has_rtc:
             return
         try:
-            with open(path[:-4] + ".rtc") as f:
+            with open(_rtc_path(path)) as f:
                 state = json.load(f)
-        except (FileNotFoundError, ValueError):
+            halt, carry = bool(state["halt"]), bool(state["carry"])
+            seconds, ref = int(state["seconds"]), float(state["time"])
+        except FileNotFoundError:
             return
-        self._rtc_halt = state["halt"]
-        self._rtc_carry = state["carry"]
-        self._rtc_seconds = state["seconds"]
+        except (ValueError, KeyError, TypeError) as e:
+            print(f"Ignoring unreadable clock file {_rtc_path(path)}: {e}")
+            return
+        self._rtc_halt, self._rtc_carry, self._rtc_seconds = halt, carry, seconds
         # The clock keeps running while the emulator is closed (unless halted)
-        self._ref_time = state["time"]
+        self._ref_time = ref
 
 
 class MBC5(Cartridge):

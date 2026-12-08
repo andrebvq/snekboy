@@ -217,3 +217,22 @@ def test_sprites_switched_off_while_a_sprite_waits_drop_its_fetch():
     drawer.finish()
     assert drawer.dot - base < 6                      # no 6-dot sprite fetch
     assert not drawer.obj
+
+
+@pytest.mark.parametrize("address", [0x8004, 0x9833])     # line 10: tile row 2, map row 1
+def test_hblank_video_memory_write_does_not_reach_the_line_already_drawn(address):
+    """A line drawn dot by dot (a palette write in mode 3) is finished by its
+    end on hardware: tile data or map written in HBlank, while the drawer is
+    still behind, must not change the pixels after the palette write."""
+    mem, ppu = _plain_line()
+    d = mem._data
+    for a in range(0x8010, 0x8020):
+        d[a] = 0x00                     # tile 1: colour 0
+    _write_during_drawing(ppu, mem, 10, 100, 0xFF47, 0x40)    # colour 3 -> shade 1
+    ppu.step(300 - 100)                 # HBlank, the drawer still at dot ~100
+    assert ppu._phase == ppu.MODE_HBLANK
+    mem.write_byte(address, 0x00 if address < 0x9800 else 0x01)
+    ppu.step(456 - 300)
+    row = ppu.screen_buffer[10]
+    first = row.index(1)
+    assert row[:first] == [3] * first and row[first:] == [1] * (160 - first)

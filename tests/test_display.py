@@ -23,3 +23,19 @@ def test_title_shows_version_only_and_p_cycles_palettes():
         assert pygame.display.get_caption()[0] == f"SnekBoy v{__version__}"
         d.next_palette()
         assert d.palette_name == name and d.COLORS == Display.PALETTES[name]
+
+
+def test_losing_focus_releases_held_buttons():
+    """Key releases made while another window has focus never arrive: a
+    button held when focus went must not stay pressed."""
+    from src.joypad import Joypad
+    d = Display()
+    j = Joypad()
+    j.write_p1(0xEF)
+    pygame.event.get()
+    pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_l, mod=0, unicode="l", scancode=0))
+    d.handle_events(j)
+    assert j.read_p1() & 0x01 == 0                  # Right held
+    pygame.event.post(pygame.event.Event(pygame.WINDOWFOCUSLOST))
+    assert d.handle_events(j)
+    assert j.read_p1() & 0x0F == 0x0F

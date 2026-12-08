@@ -179,3 +179,60 @@ def test_ordinary_1mb_mbc1_unchanged():
     mem.write_byte(0x4000, 1)
     mem.write_byte(0x2000, 0x13)
     assert _bank_at_4000(mem) == 0x33
+
+
+# --- 1.0.1: saves that survive crashes, MBC3 register numbers with nothing behind them ---
+
+def test_mbc3_unmapped_clock_registers_leave_ram_alone():
+    """MBC3 0x4000 values 0x0D-0x0F select no clock register: reads give 0xFF
+    and writes change nothing, rather than reaching a RAM bank."""
+    cart = MBC3(_rom(0x10, 4, 0x03), 0x8000, battery=True, rtc=True, clock=lambda: 0.0)
+    cart.write_rom(0x0000, 0x0A)
+    for bank in range(4):
+        cart.write_rom(0x4000, bank)
+        cart.write_ram(0xA000, 0x40 + bank)
+    for reg in (0x0D, 0x0E, 0x0F):
+        cart.write_rom(0x4000, reg)
+        assert cart.read_ram(0xA000) == 0xFF
+        cart.write_ram(0xA000, 0x99)
+    assert [cart.ram[b * 0x2000] for b in range(4)] == [0x40, 0x41, 0x42, 0x43]
+
+
+def test_save_replaces_the_old_file_only_when_complete(tmp_path, monkeypatch):
+    """A save that fails part-way (a crash, a full disk) leaves the previous
+    .sav as it was, and no temporary file behind after a good save."""
+    import os
+    rom = _rom(0x03, 4, 0x02)
+    mem = _mem(rom)
+    mem.write_byte(0x0000, 0x0A)
+    mem.write_byte(0xA000, 0x11)
+    path = str(tmp_path / "game.sav")
+    mem.cartridge.save(path)
+    assert os.listdir(tmp_path) == ["game.sav"]
+    mem.write_byte(0xA000, 0x22)
+
+    def crash(*args):
+        raise OSError("disk full")
+    monkeypatch.setattr(os, "replace", crash)
+    try:
+        mem.cartridge.save(path)
+    except OSError:
+        pass
+    assert open(path, "rb").read()[0] == 0x11
+
+
+def test_unreadable_clock_file_is_ignored(tmp_path):
+    """A damaged .rtc (valid JSON of the wrong shape, or not JSON) must not stop
+    the game from loading; the clock keeps its state."""
+    path = tmp_path / "game.sav"
+    for text in ("{}", "null", "[1, 2]", '{"halt": 0, "carry": 0, "seconds": "x", "time": 0}', "not json"):
+        (tmp_path / "game.rtc").write_text(text)
+        cart = MBC3(_rom(0x10, 4, 0x03), 0x8000, battery=True, rtc=True, clock=lambda: 50.0)
+        cart.load(str(path))
+        assert cart._rtc_seconds == 0 and cart._ref_time == 50.0
+
+
+def test_clock_file_path_uses_the_real_extension(tmp_path):
+    cart = MBC3(_rom(0x10, 4, 0x03), 0x8000, battery=True, rtc=True, clock=lambda: 50.0)
+    cart.save(str(tmp_path / "game.save"))
+    assert (tmp_path / "game.rtc").exists()
