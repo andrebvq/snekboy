@@ -192,6 +192,7 @@ class Memory:
                 if lcdc & 0x80:  # LCD is ON
                     if self._cpu.ppu.oam_write_locked:
                         return  # Ignore write
+                    self._cpu.ppu.video_memory_write()
 
         # Check for VRAM write restrictions during PPU Mode 3 (only for CPU writes, not PPU writes)
         # VRAM (0x8000-0x9FFF) is blocked during Mode 3 (Pixel Transfer)
@@ -202,6 +203,7 @@ class Memory:
                 if lcdc & 0x80:  # LCD is ON
                     if self._cpu.ppu.vram_write_locked:
                         return  # Ignore write
+                    self._cpu.ppu.video_memory_write()
 
         # P1/JOYP register (0xFF00) - Joypad
         if address == 0xFF00:
@@ -357,11 +359,15 @@ class Memory:
             # Serial control: bit 7 starts a transfer, bit 0 selects the internal
             # clock. The CPU's clock then shifts 8 bits (see CPU._serial_shift);
             # with an external clock and nothing connected it never finishes.
+            # Any other value cancels a transfer in progress: clearing bit 7
+            # stops it, and an external clock (bit 0 = 0) has no partner here.
             self._data[address] = value
-            if value & 0x81 == 0x81 and self._cpu:
-                self._cpu._serial_bits = 8
-            if value & 0x80:
+            starts = value & 0x81 == 0x81
+            if self._cpu:
+                self._cpu._serial_bits = 8 if starts else 0
+            if starts:
                 # Log the byte being sent (test ROMs print through the serial port)
+                self._serial_buffer = self._data[0xFF01]
                 self._serial_output.append(self._serial_buffer)
 
                 # Print character (convert newline, tab, etc.)
@@ -588,6 +594,9 @@ class Memory:
     def dma_tick(self) -> None:
         """Advance OAM DMA by one M-cycle (called by the CPU's clock)."""
         if self._dma_active:
+            ppu = getattr(self._cpu, "ppu", None)
+            if ppu is not None:
+                ppu.video_memory_write()
             i = self._dma_pos
             self._data[0xFE00 + i] = self._dma_read(self._dma_source + i)
             i += 1

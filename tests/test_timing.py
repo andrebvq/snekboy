@@ -90,6 +90,38 @@ def test_serial_with_external_clock_never_finishes():
     assert cpu.memory.read_byte(0xFF02) & 0x80
 
 
+def test_serial_transfer_cancelled_by_sc_write_never_finishes():
+    """Writing SC without the start bit, or switching to the external clock,
+    ends a transfer in progress: no more bits shift and no interrupt comes."""
+    for cancel in (0x00, 0x01, 0x80):
+        cpu = _cpu([0x00] * 1500)
+        mem = cpu.memory
+        mem.write_byte(0xFF0F, 0x00)
+        mem.write_byte(0xFF01, 0x42)
+        mem.write_byte(0xFF02, 0x81)
+        for _ in range(200):                  # about 1.5 bits
+            cpu.step()
+        mem.write_byte(0xFF02, cancel)
+        sb = mem.read_byte(0xFF01)
+        for _ in range(1200):
+            cpu.step()
+        assert not mem.read_byte(0xFF0F) & 0x08, hex(cancel)
+        assert mem.read_byte(0xFF01) == sb, hex(cancel)
+        assert mem.read_byte(0xFF02) & 0x80 == cancel & 0x80
+
+
+def test_only_a_started_transfer_is_logged():
+    """The serial log (test ROM output) records a byte when a transfer starts,
+    not when a game only selects the external clock."""
+    cpu = _cpu([0x00])
+    mem = cpu.memory
+    mem.write_byte(0xFF01, 0x41)
+    mem.write_byte(0xFF02, 0x80)
+    assert mem._serial_output == []
+    mem.write_byte(0xFF02, 0x81)
+    assert mem._serial_output == [0x41]
+
+
 def test_joypad_interrupt_only_for_selected_group():
     cpu = _cpu([0x00])
     mem = cpu.memory

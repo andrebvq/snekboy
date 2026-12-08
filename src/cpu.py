@@ -702,8 +702,15 @@ class CPU(InstructionImplementations):
                 if self._budget <= 0:
                     self._budget = self._sync_budget()
             self.total_cycles += cycles
-            if opcode in jr_ops and regs._pc < ipc and hook is None:
-                self._poll_skip(regs._pc, ipc, target)
+            if opcode in jr_ops:
+                if regs._pc < ipc:
+                    if hook is None:
+                        self._poll_skip(regs._pc, ipc, target)
+                elif regs._pc != ipc + 2:
+                    # A taken forward JR leaves any polling loop, and the code
+                    # it reaches could come back to the loop's JR in one pass's
+                    # time; the next pass must not count as a repeat.
+                    self._poll_last = None
 
     def _poll_loop(self, head: int, jump: int):
         """(T-cycles of one pass through head..jump (the JR back to head), with

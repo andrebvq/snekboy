@@ -18,7 +18,7 @@ class Emulator:
     # 59.73 frames per second, the rate the window is paced to
     CYCLES_PER_FRAME = 70224
 
-    def __init__(self, rom_path=None, enable_tracing=True, trace_file="tracing/tracing.txt", sound=True):
+    def __init__(self, rom_path=None, enable_tracing=False, trace_file="tracing/tracing.txt", sound=True):
         """
         Initialize emulator
 
@@ -152,90 +152,106 @@ class Emulator:
         # Track VBlank for logging
         last_if = self.cpu.memory._data[0xFF0F] if hasattr(self.cpu.memory, '_data') else 0
 
-        frame_end = self.cpu.total_cycles
-        while self.running:
-            # Handle events (keyboard, quit, etc.) and update joypad
-            if not self.display.handle_events(self.cpu.memory.joypad):
-                self.running = False
-                break
+        # Whatever ends the loop (ESC, the window closing, Ctrl+C, an error),
+        # the battery save is written and the devices are closed.
+        try:
+            frame_end = self.cpu.total_cycles
+            while self.running:
+                # Handle events (keyboard, quit, etc.) and update joypad
+                if not self.display.handle_events(self.cpu.memory.joypad):
+                    self.running = False
+                    break
 
-            commands = self.display.commands + (self.debugger.commands if self.debugger else [])
-            self.display.commands.clear()
-            if self.debugger:
-                self.debugger.commands.clear()
-            for command in commands:
-                frame_end = self._debug_command(command, frame_end)
+                commands = self.display.commands + (self.debugger.commands if self.debugger else [])
+                self.display.commands.clear()
+                if self.debugger:
+                    self.debugger.commands.clear()
+                for command in commands:
+                    frame_end = self._debug_command(command, frame_end)
+                if self.audio:
+                    self.audio.set_paused(self.paused)
 
-            # Run CPU for one frame worth of cycles. The frame end is a fixed
-            # cycle count, so cycles the last instruction ran past it count
-            # towards the next frame instead of being dropped. A breakpoint
-            # can stop the frame early; it then continues from where it stopped.
-            try:
-                if not self.paused:
-                    while self.cpu.total_cycles >= frame_end:
-                        frame_end += self.CYCLES_PER_FRAME
-                    if self.debugger and (self.capture_pending or self.debugger.live_due(frame_count)):
-                        self.capture_pending = False
-                        self._capture()
-                    else:
-                        self.cpu.run_until_cycle(frame_end)
-                    if self.recorder:
-                        self.recorder.end_frame()
-                    if self.audio:
-                        self.audio.end_frame()
-            except BreakpointHit as hit:
-                self.paused, self.pause_reason = True, hit.args[0]
-                if getattr(hit, "timeline", None) is not None and self.debugger:
-                    self.debugger.timeline = hit.timeline
-            except NotImplementedError as e:
-                print(f"\nError: Unimplemented instruction: {e}")
-                print(f"PC: 0x{self.cpu.registers._pc:04X}")
-                print(f"Total cycles: {self.cpu.total_cycles:,}")
-                self.running = False
-                break
-            except Exception as e:
-                print(f"\nError: {e}")
-                import traceback
-                traceback.print_exc()
-                self.running = False
-                break
+                # Run CPU for one frame worth of cycles. The frame end is a fixed
+                # cycle count, so cycles the last instruction ran past it count
+                # towards the next frame instead of being dropped. A breakpoint
+                # can stop the frame early; it then continues from where it stopped.
+                try:
+                    if not self.paused:
+                        while self.cpu.total_cycles >= frame_end:
+                            frame_end += self.CYCLES_PER_FRAME
+                        if self.debugger and (self.capture_pending or self.debugger.live_due(frame_count)):
+                            self.capture_pending = False
+                            self._capture()
+                        else:
+                            self.cpu.run_until_cycle(frame_end)
+                        if self.recorder:
+                            self.recorder.end_frame()
+                        if self.audio:
+                            self.audio.end_frame()
+                except BreakpointHit as hit:
+                    self.paused, self.pause_reason = True, hit.args[0]
+                    if getattr(hit, "timeline", None) is not None and self.debugger:
+                        self.debugger.timeline = hit.timeline
+                except NotImplementedError as e:
+                    print(f"\nError: Unimplemented instruction: {e}")
+                    print(f"PC: 0x{self.cpu.registers._pc:04X}")
+                    print(f"Total cycles: {self.cpu.total_cycles:,}")
+                    self.running = False
+                    break
+                except Exception as e:
+                    print(f"\nError: {e}")
+                    import traceback
+                    traceback.print_exc()
+                    self.running = False
+                    break
 
-            # Render frame
-            screen_buffer = self.cpu.ppu.get_screen_buffer()
-            self.display.render(screen_buffer)
+                # Render frame
+                screen_buffer = self.cpu.ppu.get_screen_buffer()
+                self.display.render(screen_buffer)
 
-            # Wait for the next frame: 59.73 per second, as on the hardware
-            self.display.limit_fps()
+                # Wait for the next frame: 59.73 per second, as on the hardware
+                self.display.limit_fps()
 
-            # The debugger redraws every other frame while the game runs (its
-            # text can't be read faster anyway) and every frame when paused.
-            if self.debugger and (self.paused or frame_count % 2 == 0):
-                self.debugger.update(self.paused, frame_count, self.display.get_fps(), self.pause_reason)
+                # The debugger redraws every other frame while the game runs (its
+                # text can't be read faster anyway) and every frame when paused.
+                if self.debugger and (self.paused or frame_count % 2 == 0):
+                    self.debugger.update(self.paused, frame_count, self.display.get_fps(), self.pause_reason)
 
-            # Track VBlank for logging
-            if self.enable_tracing and hasattr(self.cpu.memory, '_data'):
-                current_if = self.cpu.memory._data[0xFF0F]
-                if (current_if & 0x01) and not (last_if & 0x01):
-                    # VBlank just fired, log every 60th (once per second)
-                    if frame_count % 60 == 0:
-                        self.tracer.log_vblank(self.cpu.total_cycles)
-                last_if = current_if
+                # Track VBlank for logging
+                if self.enable_tracing and hasattr(self.cpu.memory, '_data'):
+                    current_if = self.cpu.memory._data[0xFF0F]
+                    if (current_if & 0x01) and not (last_if & 0x01):
+                        # VBlank just fired, log every 60th (once per second)
+                        if frame_count % 60 == 0:
+                            self.tracer.log_vblank(self.cpu.total_cycles)
+                    last_if = current_if
 
-            # Debug info every second
-            frame_count += 1
-            if frame_count % 60 == 0:
-                elapsed = time.time() - start_time
-                fps = self.display.get_fps()
-                ly = self.cpu.memory.read_byte(0xFF44)
-                lcdc = self.cpu.memory.read_byte(0xFF40)
+                # Debug info every second
+                frame_count += 1
+                if frame_count % 60 == 0:
+                    elapsed = time.time() - start_time
+                    fps = self.display.get_fps()
+                    ly = self.cpu.memory.read_byte(0xFF44)
+                    lcdc = self.cpu.memory.read_byte(0xFF40)
 
-                print(f"FPS: {fps:.1f} | Cycles: {self.cpu.total_cycles:,} | "
-                      f"LY: {ly} | LCDC: 0x{lcdc:02X}")
+                    print(f"FPS: {fps:.1f} | Cycles: {self.cpu.total_cycles:,} | "
+                          f"LY: {ly} | LCDC: 0x{lcdc:02X}")
 
-                # Log state to trace file
-                if self.enable_tracing:
-                    self.tracer.log_state(self.cpu.total_cycles, ly, lcdc, self.cpu.registers._pc)
+                    # Log state to trace file
+                    if self.enable_tracing:
+                        self.tracer.log_state(self.cpu.total_cycles, ly, lcdc, self.cpu.registers._pc)
+        except KeyboardInterrupt:
+            pass
+        finally:
+            self._shutdown()
 
+    def _shutdown(self):
+        """Write the save, then close the tracer, debugger, sound and window. The
+        save comes first, so nothing that fails while closing can lose it."""
+        try:
+            self.save()
+        except OSError as e:
+            print(f"Could not write the save: {e}")
         print("\nEmulator stopped")
 
         # Close tracer
@@ -251,7 +267,6 @@ class Emulator:
             self._toggle_debugger()
         if self.audio:
             self.audio.close()
-        self.save()
         self.display.close()
 
     def _toggle_debugger(self):
@@ -367,52 +382,62 @@ class Emulator:
         print(f"Colors used in screen buffer: {sorted(colors_used)}")
 
 
-if __name__ == '__main__':
-    import sys
+def parse_args(argv=None):
+    import argparse
+    parser = argparse.ArgumentParser(prog="python -m src.emulator",
+                                     description="SnekBoy, a Game Boy (DMG) emulator.")
+    parser.add_argument("rom", nargs="?", help="ROM file (.gb); without one, a test pattern is shown")
+    parser.add_argument("--trace", action="store_true",
+                        help="write a debug trace to tracing/tracing.txt (slower)")
+    parser.add_argument("--no-trace", action="store_true",
+                        help="no trace (the default since 1.0.1; kept for old command lines)")
+    parser.add_argument("--no-sound", action="store_true", help="run without sound")
+    args = parser.parse_args(argv)
+    if args.trace and args.no_trace:
+        parser.error("--trace and --no-trace together")
+    return args
 
-    if len(sys.argv) > 1:
-        rom_path = sys.argv[1]
 
-        # Check for --no-trace flag
-        enable_tracing = True
-        if '--no-trace' in sys.argv:
-            enable_tracing = False
-            print("Tracing disabled")
+def _test_pattern(enable_tracing):
+    """No ROM: a checkerboard background, to see that the window and PPU work."""
+    emu = Emulator(enable_tracing=enable_tracing)
 
-        emu = Emulator(rom_path, enable_tracing=enable_tracing, sound='--no-sound' not in sys.argv)
-        emu.run()
+    # Write some test tile data to VRAM
+    # Tile 0: Checkerboard pattern
+    tile_data = [
+        0xAA, 0x55,  # Line 0: 10101010, 01010101
+        0x55, 0xAA,  # Line 1: 01010101, 10101010
+        0xAA, 0x55,  # Line 2
+        0x55, 0xAA,  # Line 3
+        0xAA, 0x55,  # Line 4
+        0x55, 0xAA,  # Line 5
+        0xAA, 0x55,  # Line 6
+        0x55, 0xAA,  # Line 7
+    ]
+
+    # Write tile to VRAM (tile 1 at 0x8000)
+    for i, byte in enumerate(tile_data):
+        emu.cpu.memory.write_byte(0x8010 + i, byte)
+
+    # Fill tile map with tile 1
+    for i in range(32 * 32):
+        emu.cpu.memory.write_byte(0x9800 + i, 1)
+
+    # Enable LCD
+    emu.cpu.memory.write_byte(0xFF40, 0x91)  # LCD on, BG on
+
+    print("Test pattern created. Starting emulator...")
+    emu.run()
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    if args.rom:
+        Emulator(args.rom, enable_tracing=args.trace, sound=not args.no_sound).run()
     else:
-        print("Usage: python -m src.emulator <rom_file> [--no-trace] [--no-sound]")
-        print("  --no-trace: Disable execution tracing")
-        print("  --no-sound: Run without sound")
-        print("\nNo ROM specified, running test...")
+        print("No ROM given: showing a test pattern (python -m src.emulator --help for options)")
+        _test_pattern(args.trace)
 
-        # Create test ROM with simple tile data
-        emu = Emulator(enable_tracing=True)
 
-        # Write some test tile data to VRAM
-        # Tile 0: Checkerboard pattern
-        tile_data = [
-            0xAA, 0x55,  # Line 0: 10101010, 01010101
-            0x55, 0xAA,  # Line 1: 01010101, 10101010
-            0xAA, 0x55,  # Line 2
-            0x55, 0xAA,  # Line 3
-            0xAA, 0x55,  # Line 4
-            0x55, 0xAA,  # Line 5
-            0xAA, 0x55,  # Line 6
-            0x55, 0xAA,  # Line 7
-        ]
-
-        # Write tile to VRAM (tile 1 at 0x8000)
-        for i, byte in enumerate(tile_data):
-            emu.cpu.memory.write_byte(0x8010 + i, byte)
-
-        # Fill tile map with tile 1
-        for i in range(32 * 32):
-            emu.cpu.memory.write_byte(0x9800 + i, 1)
-
-        # Enable LCD
-        emu.cpu.memory.write_byte(0xFF40, 0x91)  # LCD on, BG on
-
-        print("Test pattern created. Starting emulator...")
-        emu.run()
+if __name__ == '__main__':
+    main()

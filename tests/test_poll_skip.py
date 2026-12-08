@@ -241,3 +241,41 @@ def test_horizon_is_never_past_a_request(seed):
         cpu._system_counter, cpu._timer_overflow_cycles, cpu._tima_reloaded = saved[1:4]
         cpu.ppu.__dict__.update(saved[4])
     assert checked or not only_lyc or d[0xFF45] > 153
+
+
+def test_a_pass_that_leaves_the_loop_is_not_taken_as_a_repeat():
+    """A forward JR that leaves the loop, runs code with a side effect and
+    jumps back to the loop's JR in exactly one pass's time, registers
+    unchanged, is not a polling loop: its writes must all happen."""
+    rom = bytearray(0x8000)
+    rom[0x0150:0x0154] = bytes([0xAF, 0xC3, 0x00, 0x02])          # XOR A; JP $0200
+    rom[0x0200:0x0203] = bytes([0xA7, 0x28, 0x2D])                # AND A; JR Z,$0230
+    rom[0x0203:0x020D] = bytes(10)                                # 10 NOPs (path not taken)
+    rom[0x020D:0x020F] = bytes([0x28, 0xF1])                      # JR Z,$0200
+    rom[0x0230:0x0237] = bytes([0xEA, 0x00, 0xC2, 0x00,           # LD ($C200),A; NOP
+                                0xC3, 0x0D, 0x02])                # JP $020D
+    counts = []
+    for lazy in (True, False):
+        mem = Memory()
+        mem.load_rom(bytes(rom))
+        cpu = CPU(mem)
+        cpu.simulate_boot()
+        cpu.registers._pc = 0x0150
+        mem.write_byte(0xFFFF, 0x00)
+        writes = [0]
+        inner = mem.write_byte
+
+        def write(address, value):
+            if address == 0xC200:
+                writes[0] += 1
+            return inner(address, value)
+        mem.write_byte = write
+        end = cpu.total_cycles + 3 * FRAME
+        if lazy:
+            cpu.run_until_cycle(end)
+        else:
+            while cpu.total_cycles < end:
+                cpu.step(end)
+        counts.append((writes[0], cpu.total_cycles))
+    assert counts[0] == counts[1]
+    assert counts[0][0] > 3000

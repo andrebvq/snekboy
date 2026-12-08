@@ -1,158 +1,74 @@
-"""
-Test the timer implementation
-"""
+"""Timer: DIV and TIMA rates, TIMA overflow and reload (Pan Docs "Timer and
+Divider Registers"; the exact cycle edges are checked by mooneye's timer tests)."""
+import pytest
 
 from src.cpu import CPU
 
-def test_div_register():
-    """Test DIV register increments every 256 cycles"""
+
+def _cpu():
+    """A CPU running NOPs (one M-cycle each) with the divider just reset."""
     cpu = CPU()
+    cpu.memory.load_rom(bytes(0x8000))
+    cpu.simulate_boot()
+    cpu.memory.write_byte(0xFFFF, 0x00)         # no interrupts dispatched
+    cpu.memory.write_byte(0xFF0F, 0x00)
+    cpu.memory.write_byte(0xFF04, 0x00)         # DIV write: system counter to 0
+    return cpu
 
-    print("Testing DIV register...")
-    print("="*80)
 
-    # DIV should increment every 256 cycles (64 M-cycles)
-    initial_div = cpu.memory.read_byte(0xFF04)
-    print(f"Initial DIV: 0x{initial_div:02X}")
-
-    # Run for 256 T-cycles (should increment DIV once)
-    for _ in range(64):  # 64 M-cycles = 256 T-cycles
-        cpu.step()  # NOP takes 1 M-cycle
-
-    div_after_256 = cpu.memory.read_byte(0xFF04)
-    print(f"DIV after 256 cycles: 0x{div_after_256:02X}")
-
-    if div_after_256 == (initial_div + 1) & 0xFF:
-        print("[PASS] DIV incremented correctly")
-    else:
-        print(f"[FAIL] Expected DIV={initial_div + 1}, got {div_after_256}")
-
-    print()
-
-def test_timer_basic():
-    """Test TIMA with basic configuration"""
-    cpu = CPU()
-
-    print("Testing TIMA basic operation...")
-    print("="*80)
-
-    # Configure timer:
-    # - TMA = 0x00 (reload value)
-    # - TAC = 0x05 (enabled, 262144 Hz = every 16 cycles)
-    cpu.memory.write_byte(0xFF06, 0x00)  # TMA
-    cpu.memory.write_byte(0xFF05, 0xF0)  # TIMA starting value
-    cpu.memory.write_byte(0xFF07, 0x05)  # TAC: enable + 262144 Hz
-
-    tima_before = cpu.memory.read_byte(0xFF05)
-    print(f"TIMA before: 0x{tima_before:02X}")
-    print(f"TAC: 0x{cpu.memory.read_byte(0xFF07):02X}")
-
-    # Run for 16 T-cycles (4 M-cycles) - should increment TIMA once
-    for _ in range(4):
+def _steps(cpu, n):
+    for _ in range(n):
         cpu.step()
 
-    tima_after = cpu.memory.read_byte(0xFF05)
-    print(f"TIMA after 16 cycles: 0x{tima_after:02X}")
 
-    if tima_after == (tima_before + 1) & 0xFF:
-        print("[PASS] TIMA incremented correctly")
-    else:
-        print(f"[FAIL] Expected TIMA={tima_before + 1}, got {tima_after}")
+def test_div_counts_every_256_cycles():
+    cpu = _cpu()
+    mem = cpu.memory
+    _steps(cpu, 63)
+    assert mem.read_byte(0xFF04) == 0
+    _steps(cpu, 1)
+    assert mem.read_byte(0xFF04) == 1
+    _steps(cpu, 64 * 9)
+    assert mem.read_byte(0xFF04) == 10
 
-    print()
 
-def test_timer_overflow():
-    """Test TIMA overflow and reload from TMA"""
-    cpu = CPU()
+def test_div_write_resets_it():
+    cpu = _cpu()
+    _steps(cpu, 64 * 5 + 10)
+    cpu.memory.write_byte(0xFF04, 0x77)
+    assert cpu.memory.read_byte(0xFF04) == 0
 
-    print("Testing TIMA overflow and TMA reload...")
-    print("="*80)
 
-    # Configure timer:
-    # - TMA = 0xF0 (reload value)
-    # - TIMA = 0xFE (close to overflow)
-    # - TAC = 0x05 (enabled, 262144 Hz)
-    cpu.memory.write_byte(0xFF06, 0xF0)  # TMA
-    cpu.memory.write_byte(0xFF05, 0xFE)  # TIMA
-    cpu.memory.write_byte(0xFF07, 0x05)  # TAC
+@pytest.mark.parametrize("tac, cycles", [(0, 1024), (1, 16), (2, 64), (3, 256)])
+def test_tima_counts_at_the_selected_rate(tac, cycles):
+    cpu = _cpu()
+    mem = cpu.memory
+    mem.write_byte(0xFF05, 0x00)
+    mem.write_byte(0xFF07, 0x04 | tac)
+    _steps(cpu, cycles // 4 * 3)
+    assert mem.read_byte(0xFF05) == 3
+    _steps(cpu, cycles // 4)
+    assert mem.read_byte(0xFF05) == 4
 
-    print(f"TIMA: 0x{cpu.memory.read_byte(0xFF05):02X}")
-    print(f"TMA: 0x{cpu.memory.read_byte(0xFF06):02X}")
 
-    # Increment once: 0xFE -> 0xFF
-    for _ in range(4):
-        cpu.step()
+def test_tima_stops_when_disabled():
+    cpu = _cpu()
+    mem = cpu.memory
+    mem.write_byte(0xFF05, 0x10)
+    mem.write_byte(0xFF07, 0x01)                # rate 16 cycles, not enabled
+    _steps(cpu, 100)
+    assert mem.read_byte(0xFF05) == 0x10
 
-    tima = cpu.memory.read_byte(0xFF05)
-    print(f"TIMA after 1 increment: 0x{tima:02X}")
 
-    # Increment again: 0xFF -> 0x00 -> reload from TMA (0xF0)
-    for _ in range(4):
-        cpu.step()
-
-    # Need a few more cycles for reload delay
-    for _ in range(4):
-        cpu.step()
-
-    tima = cpu.memory.read_byte(0xFF05)
-    if_reg = cpu.memory.read_byte(0xFF0F)
-
-    print(f"TIMA after overflow: 0x{tima:02X}")
-    print(f"IF register: 0x{if_reg:02X} (bit 2 = timer interrupt)")
-
-    if tima == 0xF0:
-        print("[PASS] TIMA reloaded from TMA correctly")
-    else:
-        print(f"[FAIL] Expected TIMA=0xF0, got 0x{tima:02X}")
-
-    if (if_reg & 0x04) != 0:
-        print("[PASS] Timer interrupt flag set")
-    else:
-        print("[FAIL] Timer interrupt flag not set")
-
-    print()
-
-def test_timer_frequencies():
-    """Test all 4 timer frequencies"""
-    cpu = CPU()
-
-    print("Testing all timer frequencies...")
-    print("="*80)
-
-    frequencies = {
-        0: (1024, "4096 Hz"),
-        1: (16, "262144 Hz"),
-        2: (64, "65536 Hz"),
-        3: (256, "16384 Hz"),
-    }
-
-    for freq_select, (cycles, name) in frequencies.items():
-        cpu = CPU()  # Fresh CPU for each test
-
-        # Configure timer
-        cpu.memory.write_byte(0xFF06, 0x00)  # TMA
-        cpu.memory.write_byte(0xFF05, 0x00)  # TIMA
-        cpu.memory.write_byte(0xFF07, 0x04 | freq_select)  # TAC: enable + frequency
-
-        # Run for the specified number of cycles
-        m_cycles = cycles // 4
-        for _ in range(m_cycles):
-            cpu.step()
-
-        tima = cpu.memory.read_byte(0xFF05)
-
-        if tima == 1:
-            print(f"[PASS] Frequency {freq_select} ({name}): TIMA incremented after {cycles} cycles")
-        else:
-            print(f"[FAIL] Frequency {freq_select} ({name}): Expected TIMA=1, got {tima}")
-
-    print()
-
-if __name__ == '__main__':
-    test_div_register()
-    test_timer_basic()
-    test_timer_overflow()
-    test_timer_frequencies()
-
-    print("="*80)
-    print("Timer tests complete!")
+def test_overflow_reads_0_for_one_cycle_then_reloads_tma_and_requests():
+    cpu = _cpu()
+    mem = cpu.memory
+    mem.write_byte(0xFF06, 0xF0)                # TMA
+    mem.write_byte(0xFF05, 0xFF)
+    mem.write_byte(0xFF07, 0x05)                # enabled, every 16 cycles
+    _steps(cpu, 4)
+    assert mem.read_byte(0xFF05) == 0x00        # overflowed: 0 for one M-cycle
+    assert not mem.read_byte(0xFF0F) & 0x04
+    _steps(cpu, 1)
+    assert mem.read_byte(0xFF05) == 0xF0        # then TMA
+    assert mem.read_byte(0xFF0F) & 0x04         # and the timer interrupt

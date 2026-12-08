@@ -254,7 +254,16 @@ class PPU:
         self._stat_line = line
 
     def stat_written(self):
+        """DMG quirk (Pan Docs, "STAT interrupt", spurious interrupts): for one
+        M-cycle the write acts as if every source were selected, so writing
+        STAT, even 0x00, in HBlank, VBlank, OAM scan or while LY=LYC requests
+        the interrupt if the line was low. Then the written sources apply."""
         if self._lcd_on:
+            d = self.memory._data
+            stat = d[0xFF41]
+            d[0xFF41] = stat | 0x78
+            self._update_stat()
+            d[0xFF41] = stat
             self._update_stat()
 
     def lyc_written(self):
@@ -437,6 +446,16 @@ class PPU:
             self._update_stat()
 
     # --- rendering -------------------------------------------------------------
+
+    def video_memory_write(self):
+        """VRAM or OAM is about to change while the CPU (or DMA) can reach it.
+        If this line is being drawn dot by dot (a register changed during it),
+        the drawer may still be behind the real dot; on hardware the line's
+        tiles and sprites were all fetched before HBlank, so draw the rest of
+        the line now, with what video memory held during pixel transfer."""
+        drawer = self._drawer
+        if drawer is not None and self._phase == self.MODE_HBLANK and not drawer.done:
+            drawer.finish()
 
     def before_register_write(self, address: int, value: int):
         """A display register is about to change. During pixel transfer the

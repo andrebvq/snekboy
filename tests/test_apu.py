@@ -652,6 +652,57 @@ def test_output_refills_with_silence_after_running_dry():
     assert out.queue.fill() - filled < 900
 
 
+def test_refill_silence_goes_before_the_new_frame():
+    """After an underrun the refill silence joins the gap already heard, and
+    the frame just rendered plays after it: one gap, not burst-gap-burst."""
+    from src.audio import AudioOutput
+    out = AudioOutput(Memory().apu)
+    out.device = object()
+    out.apu.start_rendering()
+    buf = bytearray(4 * 512)
+    for _ in range(10):
+        out.queue.pull(memoryview(buf))
+    out.apu.t += 70224
+    frame = int(70224 / out.apu.cycles_per_sample)
+    out.end_frame()
+    chunks = list(out.queue._chunks)
+    assert len(chunks) == 2
+    assert abs(len(chunks[1]) // 4 - frame) <= 2     # the frame is last
+    assert len(chunks[0]) > len(chunks[1])           # the silence before it
+
+
+class _Device:
+    def __init__(self):
+        self.paused = []
+
+    def pause(self, value):
+        self.paused.append(value)
+
+
+def test_debugger_pause_stops_the_sound_and_keeps_nothing_from_stepping():
+    """Paused in the debugger: the device stops and stepping renders nothing;
+    on resume the buffer restarts at its target, with no backlog of samples."""
+    from src.audio import AudioOutput, TARGET
+    out = AudioOutput(Memory().apu)
+    out.device = _Device()
+    out.apu.start_rendering()
+    out._last_t = out.apu.t
+    out.set_paused(True)
+    assert out.device.paused == [1] and not out.apu.rendering
+    for _ in range(30):                     # single steps and frame steps
+        out.apu.t += 70224
+        out.apu.render(out.apu.t)
+    out.toggle_mute()
+    out.toggle_mute()                       # muting and unmuting while paused
+    assert not out.apu.rendering
+    out.set_paused(False)
+    assert out.device.paused == [1, 0] and out.apu.rendering
+    assert out.queue.fill() == TARGET
+    out.apu.t += 70224
+    out.end_frame()
+    assert TARGET < out.queue.fill() < TARGET + 900
+
+
 def test_queue_counts_bytes_of_an_array():
     """The APU hands over an array of 16-bit samples: 2 bytes each."""
     from array import array

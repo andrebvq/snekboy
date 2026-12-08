@@ -179,7 +179,7 @@ kbd{font-family:"IBM Plex Mono",monospace;font-size:.85em;border:1px solid var(-
     <li><b>The <a href="developer_logbook.html">Developer's Logbook</a></b> tells the history: every release, what was wrong, how it was found and how it was fixed. This guide describes the emulator as it is now; the logbook explains how it got there. Links between them point to the release where something was added.</li>
     <li><b><code>docs/architecture.md</code></b> is the short technical summary of the design, for readers who already know all of this.</li>
   </ul>
-  <p>To run the emulator while you read: <code>python -m src.emulator path/to/game.gb --no-trace</code>, then press <kbd>D</kbd> to open the debugger (chapter 12). Most "check yourself" boxes can be tried there.</p>
+  <p>To run the emulator while you read: <code>python -m src.emulator path/to/game.gb</code>, then press <kbd>D</kbd> to open the debugger (chapter 12). Most "check yourself" boxes can be tried there.</p>
 </article>
 
 <!-- ============================================================ 1 NUMBERS -->
@@ -958,6 +958,9 @@ if not self._bypass_ppu_restrictions and 0x8000 &lt;= address &lt;= 0x9FFF:
   <figure class="code"><figcaption><a href="../src/memory.py"><code>src/memory.py</code></a> · Memory.dma_tick: one byte per M-cycle</figcaption><pre data-src="src/memory.py">def dma_tick(self) -&gt; None:
     """Advance OAM DMA by one M-cycle (called by the CPU's clock)."""
     if self._dma_active:
+        ppu = getattr(self._cpu, "ppu", None)
+        if ppu is not None:
+            ppu.video_memory_write()
         i = self._dma_pos
         self._data[0xFE00 + i] = self._dma_read(self._dma_source + i)
         i += 1
@@ -1999,7 +2002,7 @@ frame = pygame.image.frombuffer(pixels, (self.GB_WIDTH, self.GB_HEIGHT), "P")</p
   <p class="lede">The fastest way to understand a part of the machine is to watch it while a game uses it. SnekBoy's debugger shows the game's code, memory, video memory and, on the Timeline tab, one frame dot by dot. This chapter shows how to use it to learn, and how it is built so that it costs nothing while it is closed.</p>
 
   <h2>Opening it</h2>
-  <p>Run a game (<code>python -m src.emulator game.gb --no-trace</code>) and press <kbd>D</kbd>. A second window opens with four tabs:</p>
+  <p>Run a game (<code>python -m src.emulator game.gb</code>) and press <kbd>D</kbd>. A second window opens with four tabs:</p>
   <div class="scroll"><table><thead><tr><th>Tab</th><th>Shows</th><th>Good for learning</th></tr></thead><tbody>
     <tr><td>CPU <kbd>F1</kbd></td><td>disassembly around PC with how often each line ran last frame; registers and flags; stack; recent instructions; the I/O registers explained in words</td><td>chapters 3, 4: watch instructions change registers and flags</td></tr>
     <tr><td>Memory <kbd>F2</kbd></td><td>any address range, changed bytes highlighted, the current ROM and RAM banks; click a byte for a write breakpoint</td><td>chapters 5, 6: watch bank switches, find where a game keeps its variables</td></tr>
@@ -2050,7 +2053,7 @@ ppu.step = step</pre></figure>
 
   <h2>Other tools</h2>
   <ul>
-    <li><b>Trace file:</b> without <code>--no-trace</code>, <code>tracing/tracing.txt</code> logs LCD switches, sampled video memory writes and LY reads, DMA starts and a state line each second (<code>docs/tracing.md</code>).</li>
+    <li><b>Trace file:</b> with <code>--trace</code>, <code>tracing/tracing.txt</code> logs LCD switches, sampled video memory writes and LY reads, DMA starts and a state line each second (<code>docs/tracing.md</code>).</li>
     <li><b>Gameboy Doctor:</b> with <code>GAMEBOY_DOCTOR=1</code>, a CPU state line per instruction in the format of the Gameboy Doctor tool, to compare against known-good logs of Blargg's CPU tests and find the first wrong instruction.</li>
     <li><b>Disassembler:</b> <code>python tools/disassemble_rom.py rom.gb</code>; the debugger's own is <code>src/debugger/disasm.py</code>.</li>
   </ul>
