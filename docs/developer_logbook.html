@@ -139,6 +139,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
     <li><a href="#v0-9-12"><b>0.9.12</b><span>Mid-line effects</span></a></li>
     <li class="grp">Release</li>
     <li><a href="#v1-0-0"><b>1.0.0</b><span>Complete DMG</span></a></li>
+    <li><a href="#v1-0-1"><b>1.0.1</b><span>Fixes from a review</span></a></li>
     <li class="grp">Reference</li>
     <li><a class="t" href="developer_guide.html#sound"><b>—</b><span>Sound, step by step (Developer's Guide)</span></a></li>
     <li><a class="t" href="#speed"><b>—</b><span>Speed, all releases</span></a></li>
@@ -1265,6 +1266,53 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
   <div class="take"><h3>Takeaway</h3><p>A long-lived suite still had holes in the oldest code: behaviours that the test ROMs had always covered, so nobody wrote unit tests for them. Planting bugs everywhere, not just in new code, found them in an afternoon.</p></div>
 </article>
 
+<article id="v1-0-1">
+  <p class="ver">1.0.1 · Fixes from an external review</p>
+  <h1>An outside review: what was right, what was wrong, and the fixes</h1>
+  <p class="lede">After 1.0.0, an external review of the code listed about 45 problems, most marked high or critical. Every claim was checked against the source and against the test ROMs before anything changed. About a third were real; this release fixes them, each with a unit test that fails on 1.0.0.</p>
+  <div class="figs">
+    <div class="fig-n"><b>5</b><span>claimed mooneye failures that the ROMs themselves disprove</span></div>
+    <div class="fig-n"><b>11</b><span>real problems fixed, each with a test that fails on 1.0.0</span></div>
+    <div class="fig-n"><b>0</b><span>changes in the 11 games and the test ROM results</span></div>
+  </div>
+
+  <h2>Checking a review</h2>
+  <p>The review was careful reading but was never run against the test ROMs (it says so itself). Several findings predicted that specific mooneye tests fail: TIMA overflows after a DIV or TAC write, HALT timing, LY=LYC on line 153, the post-boot DMA register, and the line-0 guard. All of those tests pass. Its speed figures came from <code>cpu_instrs.gb</code>, a CPU stress ROM, not from games. One claim contradicted a test added in 1.0: that the joypad interrupt needs all four lines high before one falls. SameBoy's <code>GB_update_joyp</code> requests it when any selected line falls, as SnekBoy does, so the test stays. Another, a mode-0 STAT interrupt when the LCD is switched on, could not be settled from the references and was left alone.</p>
+
+  <div class="fix"><h3>Saves</h3><dl>
+    <dt>Problem</dt><dd>The battery save was written at the end of <code>run()</code>, so Ctrl+C or an error skipped it and the session was lost. And <code>Cartridge.save</code> opened the <code>.sav</code> for writing straight away: a kill during the write left a truncated file, losing the old save too.</dd>
+    <dt>Fix</dt><dd>The loop sits in <code>try/finally</code>, and <code>_shutdown()</code> writes the save before closing anything else. Saves are written to a temporary file, flushed to disk, then renamed over the old one: a rename is all or nothing. A damaged <code>.rtc</code> clock file is reported and ignored.</dd>
+  </dl></div>
+  <div class="fix"><h3>Sound after an underrun and in the debugger</h3><dl>
+    <dt>Problem</dt><dd>When the sound card ran dry, <code>end_frame</code> queued the new frame and then the silence that refills the buffer behind it: a short burst of sound, a second gap, then sound. In the debugger, paused or stepping, samples kept piling up and played as one block on resume.</dd>
+    <dt>Fix</dt><dd>The silence now goes first, joining the gap already heard. <code>AudioOutput.set_paused</code> follows the debugger: paused, the device stops and nothing is rendered; on resume the queue restarts at its target, as when the device opened.</dd>
+  </dl></div>
+  <div class="fix"><h3>Rare hardware details</h3><dl>
+    <dt>Serial</dt><dd>Writing SC without the start bit (or with the external clock) now cancels a transfer in progress. Before, it still finished and requested the serial interrupt.</dd>
+    <dt>STAT write</dt><dd>On a DMG, a write to STAT acts for one moment as if every source were selected (Pan Docs). In HBlank, VBlank, OAM scan or while LY=LYC that raises the STAT line, and the interrupt is requested if the line was low. A few games depend on it. No mooneye result changed.</dd>
+    <dt>HBlank writes</dt><dd>A line with a mid-line register write is drawn by a <code>LineDrawer</code>, which only runs as far as the last write and is finished at the end of the line. A VRAM or OAM write in HBlank could therefore reach pixels that hardware had already fetched. Such writes, and OAM DMA, now finish the drawer first.</dd>
+    <dt>MBC3</dt><dd>Register numbers 0x0D-0x0F select nothing: reads give 0xFF and writes are ignored. They used to reach a RAM bank.</dd>
+  </dl></div>
+  <div class="fix"><h3>A hole in the polling-loop skip</h3><dl>
+    <dt>Problem</dt><dd>The skip treats a loop as idle when one pass back to its start takes exactly one pass's cycles and leaves every register as it was. A forward branch out of the loop to code that writes memory and jumps back to the loop's last JR could meet that test, and its writes would be skipped. The review's example reproduces it: 3 writes instead of 3,292.</dd>
+    <dt>Fix</dt><dd>A taken forward JR forgets the last pass, so the next pass can't count as a repeat. Real polling loops exit forward only when they end, so nothing is lost.</dd>
+  </dl></div>
+  <div class="fix"><h3>Smaller things</h3><dl>
+    <dt>Command line</dt><dd><code>argparse</code>: options before or after the ROM, <code>--help</code>. The trace file, which cost speed and disk writes for everyone, is now opt-in with <code>--trace</code>.</dd>
+    <dt>Focus</dt><dd>A key released while another window has focus never reaches the game; losing focus now releases every button.</dd>
+    <dt>Tests</dt><dd><code>test_timer.py</code> had no asserts and <code>test_joypad.py</code> ran its checks at import; both are real tests now. pytest's settings are in <code>pyproject.toml</code>, so a bare <code>pytest</code> works.</dd>
+  </dl></div>
+
+  <h2>Checking</h2>
+  <ul>
+    <li>Unit tests: 1084 pass. Every new test was run on 1.0.0's code and fails there; two first versions passed on it (a jump offset pointing backwards, a write to a tile row the line doesn't use) and were corrected.</li>
+    <li>The 11 games and dmg-acid2, 1.0.0 against 1.0.1 from the same save files: state, screenshots and instruction traces identical.</li>
+    <li>Blargg 31 of 33, mooneye 94 of 111, Mealybug Tearoom 19 of 24 with the same pixel counts: unchanged.</li>
+    <li>Speed on Python 3.10, alternating with 1.0.0, sound off and on: unchanged within run-to-run noise (−0.7% and −0.5% on average over the 11 games).</li>
+  </ul>
+  <div class="take"><h3>Takeaway</h3><p>An outside review finds what the author stopped seeing, like a save written only on a clean exit. But a confident claim about timing is a hypothesis until a test ROM agrees: here, every one that the ROMs could check was wrong.</p></div>
+</article>
+
 <!-- ============================================================ SPEED -->
 <article id="speed">
   <p class="ver">Reference · 0.4, 0.8 to 0.9.2, 0.9.6, 0.9.9</p>
@@ -1457,11 +1505,21 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 <article id="next">
   <p class="ver">Reference</p>
   <h1>Open problems</h1>
-  <p class="lede">What 1.0.0 does not do, and what would be needed. Features planned after 1.0, and the Game Boy Color, which is out of scope, are listed last.</p>
+  <p class="lede">What 1.0.1 does not do, and what would be needed: the backlog for 1.x. Rows marked <i>review</i> come from the external review of 1.0.0 (see <a href="#v1-0-1">1.0.1</a>); each was confirmed in the code, but not yet measured or checked against hardware references, which comes first. Features planned after 1.0, and the Game Boy Color, which is out of scope, are listed last.</p>
   <div class="scroll"><table><thead><tr><th>Item</th><th>State</th><th>What it would take</th></tr></thead><tbody>
     <tr><td>Sound output stage</td><td>The output capacitor is replaced by centring each channel; volume writes while a channel plays ("zombie mode") only set the next trigger's envelope</td><td>A per-sample high-pass filter on the mix (a loop per sample in Python), and the DMG's zombie-mode volume changes</td></tr>
     <tr><td>Speed in gameplay</td><td>On Python 3.10 the two Pokémon games run at about 58-64 fps, with or without sound: about full speed; on 3.11 all above 90 with sound on</td><td>No wait left to skip in that game: its own code and per-line STAT interrupts. Python 3.11, or faster instruction handling in general</td></tr>
     <tr><td>Mid-line edge cases</td><td>5 of the 24 DMG Mealybug Tearoom tests differ by 2-148 pixels: WX = 0 with fine scroll, the window toggled with WX = LY, pixel 0 right after a sprite at X &lt; 8. The two DMG revisions' reference screenshots disagree on some of these</td><td>Hardware measurements of these cases; the remaining differences are each one or two dots</td></tr>
+    <tr><td>Mode-3 length after a mid-line change <i>(review)</i></td><td>The end of pixel transfer is computed when it starts. A write that switches sprites or the window on or off, or changes SCX's low bits, mid-line changes how long the line really draws, but STAT still shows mode 0, unlocks VRAM and requests the HBlank interrupt at the old time. Since 1.0.1, a VRAM or OAM write in HBlank finishes the line drawer, so a palette write in the next few dots no longer reaches the line's last pixels</td><td>Take the end of mode 3 from the line drawer when one is running; may also move some of the five Mealybug cases</td></tr>
+    <tr><td>The first line and frame after LCD on <i>(review)</i></td><td>On the first line after the LCD is switched on, STAT shows mode 0 during what would be OAM scan. Whether that fires an HBlank STAT interrupt is unsettled (SameBoy's LCD-on path not yet read; Pan Docs is silent). Sprites are still drawn on that line, and the first frame is shown, where the DMG keeps the screen blank until the next frame</td><td>Read SameBoy's LCD-on path and the mooneye <code>lcdon_*</code> sources; then small changes in <code>ppu.py</code>, each with a test</td></tr>
+    <tr><td>OAM DMA bus conflicts <i>(review)</i></td><td>During DMA only OAM is blocked. On hardware the DMA owns one bus, external (ROM, cartridge RAM, work RAM) or video RAM, so CPU reads there return the byte being copied and writes are lost; only high RAM and I/O are safe</td><td>Track which bus the source uses and the byte in flight; a test ROM routine copied to high RAM (as games do) must still work</td></tr>
+    <tr><td>MBC30 and the MBC3 clock <i>(review)</i></td><td>The ROM bank register is masked to 7 bits, so 4 MB MBC3 cartridges (MBC30, 256 banks, 64 KB RAM) can't reach their upper half. A host clock that steps backwards can give day 511; out-of-range writes to the clock registers carry instead of wrapping</td><td>An 8-bit bank mask and 3-bit RAM bank when the header asks for it; elapsed time clamped at 0; the clock kept as separate counters</td></tr>
+    <tr><td>STOP <i>(review)</i></td><td>STOP resets DIV and waits for a button, but not with DIV's falling-edge effects (TIMA, sound), and not the DMG's other cases: a button already held, or an interrupt pending</td><td>A shared DIV reset; the cases from Pan Docs "Using the STOP instruction". Few games use STOP</td></tr>
+    <tr><td>Wave RAM reads while playing <i>(review)</i></td><td>Reading wave RAM while the wave channel plays may advance the channel before the samples up to that moment are rendered, flattening a short stretch of its output</td><td>Render up to now first; a reference test like the existing lazy-rendering ones</td></tr>
+    <tr><td>Sound device <i>(review)</i></td><td>Sound opens the first device SDL lists, not the system's default output, which can be a silent HDMI or virtual output on some machines</td><td>Open the default device (no name), keeping the first listed one as a fallback</td></tr>
+    <tr><td>Live timeline stutter <i>(review)</i></td><td>A capture runs up to two frames in one pass of the main loop without moving the frame's end, so the next frame is almost empty: a short stutter while the Timeline tab is live</td><td>Reset the frame's end after each capture</td></tr>
+    <tr><td>Gameboy Doctor logging <i>(review)</i></td><td>The logger opens and closes its file for every instruction, and reads memory through the bus (counted, traced)</td><td>Open the file once; read with <code>peek</code></td></tr>
+    <tr><td>Speed candidates <i>(review)</i></td><td>Three ideas the review estimated but did not measure on games: reset the lazy-sync budget only on writes to registers that can move the next event (not sound, scroll or palette registers); a fast path for work and high RAM writes; skip sound rendering on frame-sequencer ticks and register writes that change nothing audible</td><td>Try each alone, keep it only if the 11 games measure faster (alternating, idle machine) and the differential tests stay exact</td></tr>
     <tr><td>Save states</td><td>Planned after 1.0</td><td>Serialising every component's state, including the lazily owed cycles and the APU's pending changes</td></tr>
     <tr><td>More cartridge types</td><td>Planned after 1.0: MBC6, MBC7, HuC1, HuC3, MMM01, the camera</td><td>A class per mapper in <code>cartridge.py</code>; MBC7 also needs the accelerometer</td></tr>
     <tr><td>Link cable</td><td>Planned after 1.0; the serial port runs with no partner</td><td>A second emulator instance or a network peer, exchanging bytes at the transfer's end</td></tr>
@@ -1495,8 +1553,9 @@ const R=[
  ['v0-9-10','0.9.10','Sound 1',31,94,'827',null],
  ['v0-9-11','0.9.11','Sound 2',31,94,'867',null],
  ['v0-9-12','0.9.12','Mid-line',31,94,'1036',null],
- ['v1-0-0','1.0.0','Complete DMG',31,94,'1053',null]];
-const THEME={'0.1':'First milestone','0.2':'Memory map','0.3':'Cartridge mappers','0.4':'Speed, part 1','0.5':'Interrupts and timer','0.6':'Graphics (PPU)','0.7':'Timing','0.8':'CPU speed','0.9':'Handlers, HALT skip','0.9.1':'Lazy sync','0.9.2':'Frame loop','0.9.3':'Debugger','0.9.4':'Memory and video','0.9.5':'Timeline','0.9.6':'Speed in gameplay','0.9.7':'Frame pacing','0.9.8':'Remaining DMG hardware','0.9.9':'Speed on Python 3.10','0.9.10':'Sound, part 1','0.9.11':'Sound, part 2','0.9.12':'Mid-line raster effects','1.0.0':'Guide, timeline, re-verification'};
+ ['v1-0-0','1.0.0','Complete DMG',31,94,'1053',null],
+ ['v1-0-1','1.0.1','Review fixes',31,94,'1084',null]];
+const THEME={'0.1':'First milestone','0.2':'Memory map','0.3':'Cartridge mappers','0.4':'Speed, part 1','0.5':'Interrupts and timer','0.6':'Graphics (PPU)','0.7':'Timing','0.8':'CPU speed','0.9':'Handlers, HALT skip','0.9.1':'Lazy sync','0.9.2':'Frame loop','0.9.3':'Debugger','0.9.4':'Memory and video','0.9.5':'Timeline','0.9.6':'Speed in gameplay','0.9.7':'Frame pacing','0.9.8':'Remaining DMG hardware','0.9.9':'Speed on Python 3.10','0.9.10':'Sound, part 1','0.9.11':'Sound, part 2','0.9.12':'Mid-line raster effects','1.0.0':'Guide, timeline, re-verification','1.0.1':'Fixes from an external review'};
 const maxM=111,maxF=60;
 document.getElementById('rl').innerHTML=R.map(r=>{
   const m=r[4]/maxM*100, f=r[6]==null?0:Math.min(r[6],maxF)/maxF*100;

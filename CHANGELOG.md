@@ -8,6 +8,47 @@ fix is correct.
 Test counts: Blargg = 33 non-sound ROMs (the 13 `dmg_sound` ROMs are counted separately), mooneye = 111 ROMs, unit tests = pytest.
 Speed is uncapped frames per second on Python 3.10; 59.73 is full speed.
 
+## 1.0.1 — Fixes from an external review
+
+An outside review of 1.0.0 listed about 45 problems. Each was checked against
+the code and the test ROMs: those it said broke mooneye tests were wrong (the
+tests pass), and the ones below were real. Each fix has a unit test that
+fails on 1.0.0.
+
+- Saves survive Ctrl+C and errors: the battery save is written however the
+  emulator stops (it used to be written only on ESC or closing the window).
+  `.sav` and `.rtc` files are written to a temporary file and then renamed,
+  so a crash mid-write leaves the old save intact. A damaged `.rtc` is
+  ignored instead of stopping the game from loading.
+- Sound: after the sound card runs dry, the refill silence now goes before
+  the next frame's samples, not after them (one gap instead of a short burst
+  and a second gap). While the debugger is paused, the sound card stops and
+  stepping makes no samples; resuming starts clean instead of playing a
+  backlog.
+- Serial: writing SC without starting a transfer cancels one in progress; it
+  used to finish anyway and request the serial interrupt.
+- Polling-loop skip: a pass that leaves the loop through a forward branch and
+  comes back is no longer counted as a repeat of the loop (code with side
+  effects outside the loop could be skipped).
+- Mid-line drawing: a video memory or OAM write in HBlank no longer changes
+  the rest of a line that is being drawn dot by dot.
+- DMG STAT-write quirk: writing STAT requests the STAT interrupt for one
+  moment as if every source were selected (Pan Docs), during HBlank, VBlank,
+  OAM scan or LY=LYC.
+- MBC3: register numbers 0x0D-0x0F select nothing (read 0xFF), instead of
+  reaching a RAM bank.
+- Window focus lost: held buttons are released.
+- Command line: options in any order, `--help`; the trace file is now off
+  by default and `--trace` turns it on (`--no-trace` is still accepted).
+- Tests: bare `pytest` works (pytest settings in `pyproject.toml`); the timer
+  and joypad tests are real tests with asserts (they were print scripts).
+- Unchanged: the 11 games and dmg-acid2 identical to 1.0.0 (state,
+  screenshots, instruction traces); Blargg 31/33, mooneye 94/111, Mealybug
+  19/24 with the same pixel counts.
+- Speed (uncapped, alternating against 1.0.0, Python 3.10, sound off and
+  on): unchanged within run-to-run noise (-0.7% and -0.5% on average).
+- 31 new unit tests (1084).
+
 ## 1.0.0 — Complete DMG
 
 - The Developer's Guide (`docs/developer_guide.html`): a course from binary

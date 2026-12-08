@@ -1,10 +1,10 @@
 # Trace file
 
-The emulator writes a trace file by default, to help see what a game does with the LCD, video memory and DMA.
+The emulator can write a trace file, to help see what a game does with the LCD, video memory and DMA. It is off unless asked for (it was on by default before 1.0.1).
 
 ```bash
-python -m src.emulator game.gb             # writes tracing/tracing.txt
-python -m src.emulator game.gb --no-trace  # no trace, slightly faster
+python -m src.emulator game.gb --trace     # writes tracing/tracing.txt
+python -m src.emulator game.gb             # no trace
 ```
 
 The file lives in `tracing/` at the project root (ignored by git) and is overwritten on each run. Tracing wraps the memory bus's general read and write functions. Plain ROM and RAM accesses take a fast path that bypasses them, so the cost is small and limited to I/O and video-memory accesses.

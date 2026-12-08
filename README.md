@@ -30,10 +30,10 @@ Requirements: Python 3.9 or newer (developed on 3.10) and pygame 2.
 git clone https://github.com/andrebvq/snekboy.git
 cd snekboy
 pip install pygame
-python -m src.emulator path/to/game.gb --no-trace
+python -m src.emulator path/to/game.gb
 ```
 
-`--no-sound` starts without sound. Without `--no-trace`, the emulator also writes a debug trace to `tracing/tracing.txt` (see [Debugging tools](#debugging-tools)). Run without a ROM, it shows a test pattern. Battery-backed games save to `<rom>.sav`, with the MBC3 clock in `<rom>.rtc`, when you quit with ESC or by closing the window.
+`--no-sound` starts without sound, and `--trace` writes a debug trace to `tracing/tracing.txt` (see [Debugging tools](#debugging-tools)); options can go before or after the ROM, and `--help` lists them. Run without a ROM, it shows a test pattern. Battery-backed games save to `<rom>.sav`, with the MBC3 clock in `<rom>.rtc`, however the emulator stops: ESC, closing the window, Ctrl+C or an error. The file is replaced only once the new one is completely written.
 
 ### Controls
 
@@ -95,7 +95,7 @@ The window loop asks the CPU to run 70,224 T-cycles, one frame, with `cpu.run_un
 | mooneye-test-suite (DMG-relevant set) | 94 / 111 | Every failure targets another model (DMG0, MGB, SGB, CGB, AGB) |
 | dmg-acid2 | exact | 0 wrong pixels against the reference image |
 | Mealybug Tearoom (DMG set) | 19 / 24 | The other 5 differ by 2-148 pixels of 23,040: WX = 0 with fine scroll, a window toggled with WX = LY, pixel 0 after a sprite at X < 8 |
-| Unit tests (pytest) | 1053 / 1053 | — |
+| Unit tests (pytest) | 1084 / 1084 | — |
 
 The mooneye and Mealybug Tearoom ROMs are not included in this repository.
 
@@ -115,7 +115,7 @@ Sound costs about 9% on average while it plays (the samples are computed only th
 
 ```bash
 pip install pytest
-python -m pytest tests            # 1053 unit tests, about three minutes
+python -m pytest tests            # 1084 unit tests, about three minutes
 python tests/run_all_test_roms.py # 19 Blargg ROMs from test_roms/, about two minutes
 ```
 
@@ -149,7 +149,7 @@ A code breakpoint stops the game just before that instruction runs; a write brea
 
 | Tool | How to use | What it gives |
 |---|---|---|
-| Trace file | on by default; `--no-trace` turns it off | `tracing/tracing.txt` with LCD on/off writes, sampled VRAM writes and LY reads, DMA starts and a state line each second ([docs/tracing.md](docs/tracing.md)) |
+| Trace file | `--trace` (off by default) | `tracing/tracing.txt` with LCD on/off writes, sampled VRAM writes and LY reads, DMA starts and a state line each second ([docs/tracing.md](docs/tracing.md)) |
 | Gameboy Doctor | `GAMEBOY_DOCTOR=1` | a CPU state log in the format of [Gameboy Doctor](https://github.com/robert/gameboy-doctor), for comparing against reference logs |
 | Disassembler | `python tools/disassemble_rom.py rom.gb` | the first 50 instructions from 0x0100 |
 
@@ -158,7 +158,7 @@ A code breakpoint stops the game just before that instruction runs; a write brea
 | Document | Contents |
 |---|---|
 | [Developer's Guide](docs/developer_guide.html) | A course from zero to reading the whole source: numbers and bits, then the CPU, interrupts and timer, memory, cartridges, graphics, PPU timing, sound, the frame loop, speed techniques, the debugger, testing and a map of the repository. Each chapter explains the hardware, shows the code that models it (checked against the source by a test) and ends with questions. Open it in a browser. |
-| [Developer's Logbook](docs/developer_logbook.html) | Every release from 0.1 to 1.0.0: the state of the emulator, the problems and their diagnosis, each fix with the hardware behaviour behind it, and how it was verified. Open it in a browser. |
+| [Developer's Logbook](docs/developer_logbook.html) | Every release from 0.1 to 1.0.1: the state of the emulator, the problems and their diagnosis, each fix with the hardware behaviour behind it, and how it was verified. Open it in a browser. |
 | [docs/architecture.md](docs/architecture.md) | How the emulator is built: components, timing model, frame loop, optimisations |
 | [docs/gameboy_reference.md](docs/gameboy_reference.md) | Compact Game Boy hardware reference: memory map, registers, timings |
 | [docs/opcode_reference.md](docs/opcode_reference.md) | Instruction groups with cycles and flag effects |
@@ -168,7 +168,7 @@ A code breakpoint stops the game just before that instruction runs; a write brea
 
 ## Versioning
 
-**Current version: 1.0.0 (Complete DMG).** The emulator covers the original Game Boy as planned: CPU, timer, interrupts, PPU with mid-line effects, OAM DMA, serial timing, all four sound channels and the common mappers, timed to the memory access. 1.0.0 adds the [Developer's Guide](docs/developer_guide.html), makes the debugger's timeline exact to the dot, and re-verifies the whole emulator: every test suite, the 11 games and dmg-acid2 against 0.9.12 (identical), planted bugs in every part, and speed. Emulation is unchanged from 0.9.12.
+**Current version: 1.0.1 (fixes from an external review).** The emulator covers the original Game Boy as planned: CPU, timer, interrupts, PPU with mid-line effects, OAM DMA, serial timing, all four sound channels and the common mappers, timed to the memory access. 1.0.0 added the [Developer's Guide](docs/developer_guide.html), made the debugger's timeline exact to the dot, and re-verified the whole emulator. 1.0.1 fixes the real problems an outside review found: saves now survive Ctrl+C and crashes, sound recovers cleanly from underruns and debugger pauses, and a few rare hardware details (cancelled serial transfers, the DMG STAT-write interrupt, HBlank writes during mid-line drawing) are corrected; the trace file is now opt-in (`--trace`). The 11 games and every test ROM give the same results as 1.0.0.
 
 Releases were numbered 0.x while features and accuracy were being built, and 0.9.1 to 0.9.12 for performance and polish on the way to 1.0. Later releases (save states, more cartridge types, the link cable) will be 1.x. Each release is a tagged merge of one pull request. [CHANGELOG.md](CHANGELOG.md) lists every release, and the [Developer's Logbook](docs/developer_logbook.html) explains each one in depth.
 
